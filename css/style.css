@@ -261,7 +261,7 @@ button {
 
 /* Clock Widget */
 .widget-clock {
-  padding: 20px 18px;
+  padding: 16px 18px;
 }
 
 .clock-date {
@@ -278,7 +278,7 @@ button {
 }
 
 .clock-time {
-  font-size: 54px;
+  font-size: 52px;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.03em;
@@ -291,27 +291,21 @@ button {
   color: var(--cyan);
 }
 
-.clock-greeting {
-  margin-top: 10px;
-  font-size: 14px;
-  color: var(--text-soft);
-}
-
 /* Environment Widget */
 .env-main {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 14px;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
 .env-icon {
-  font-size: 40px;
+  font-size: 38px;
   line-height: 1;
 }
 
 .env-temp {
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 800;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
@@ -325,8 +319,8 @@ button {
 
 .env-metrics {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 7px;
 }
 
 .metric-item {

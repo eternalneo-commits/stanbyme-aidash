@@ -130,7 +130,6 @@
     var period = getDayPeriod(h);
     el("day-mode-badge").textContent = period.badge;
     el("briefing-title").textContent = period.title;
-    el("rail-greeting").textContent = period.greeting;
 
     if (!state.refreshing && Date.now() >= state.nextRefreshAt) {
       refreshAll(true);
@@ -239,9 +238,9 @@
     pm25El.textContent = air.pm25 !== null ? (air.pm25Grade.label + " (" + air.pm25 + ")") : "정보 없음";
     applyPmClass(pm25El, air.pm25Grade.level);
 
+    el("env-feels").textContent = cur.feelsLike !== null ? cur.feelsLike + "°" : "--°";
+    el("env-hum-wind").textContent = (cur.humidity !== null ? cur.humidity + "%" : "--%") + " · " + (cur.wind !== null ? cur.wind + "m/s" : "--");
     el("chip-outfit").textContent = w.outfit;
-    el("chip-feels").textContent = cur.feelsLike !== null ? cur.feelsLike + "°" : "--°";
-    el("chip-hum-wind").textContent = (cur.humidity !== null ? cur.humidity + "%" : "--%") + " · " + (cur.wind !== null ? cur.wind + "m/s" : "--");
 
     var now = new Date();
     el("briefing-time").textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes());
