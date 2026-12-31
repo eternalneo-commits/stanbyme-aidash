@@ -16,8 +16,8 @@ export async function onRequestGet(context) {
   } else if (topic === "it") {
     label = "IT·AI";
     sources = [
+      { name: "연합뉴스 산업·IT", url: "https://www.yna.co.kr/rss/industry.xml" },
       { name: "전자신문", url: "https://rss.etnews.com/Section902.xml" },
-      { name: "연합뉴스 IT", url: "https://www.yna.co.kr/rss/industry.xml" },
       { name: "Google 뉴스", url: "https://news.google.com/rss/search?q=" + encodeURIComponent("AI OR 인공지능 OR IT OR 반도체") + "&hl=ko&gl=KR&ceid=KR:ko" }
     ];
   } else if (topic === "market") {

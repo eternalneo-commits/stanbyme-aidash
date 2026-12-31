@@ -410,7 +410,7 @@ button {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 22px 24px;
+  padding: 18px 22px;
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
@@ -424,7 +424,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   flex: 0 0 auto;
 }
 
@@ -484,29 +484,34 @@ button {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
-  line-height: 1.5;
+  line-height: 1.48;
   letter-spacing: -0.02em;
   color: var(--text);
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .briefing-chips {
   display: grid;
-  grid-template-columns: 1.5fr 0.7fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
   flex: 0 0 auto;
 }
 
 .info-chip {
+  min-width: 0;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 12px 14px;
+  padding: 11px 14px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+}
+
+.info-chip:first-child {
+  grid-column: 1 / -1;
 }
 
 .chip-k {
@@ -516,7 +521,7 @@ button {
 }
 
 .chip-v {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--text);
   white-space: nowrap;
@@ -528,13 +533,13 @@ button {
 .topic-tabs {
   display: flex;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   flex: 0 0 auto;
   flex-wrap: wrap;
 }
 
 .topic-tab {
-  padding: 7px 14px;
+  padding: 6px 13px;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 700;
@@ -553,7 +558,7 @@ button {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -562,14 +567,14 @@ button {
 .news-item {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 11px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 14px 16px;
-  font-size: 18px;
+  border-radius: 14px;
+  padding: 11px 14px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.42;
+  line-height: 1.36;
   cursor: pointer;
 }
 
@@ -578,17 +583,17 @@ button {
 }
 
 .news-num {
-  flex: 0 0 26px;
-  height: 26px;
-  border-radius: 8px;
+  flex: 0 0 24px;
+  height: 24px;
+  border-radius: 7px;
   background: rgba(251, 191, 36, 0.18);
   color: var(--amber);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .news-text-wrap {
@@ -596,12 +601,19 @@ button {
   flex: 1 1 auto;
 }
 
+.news-line {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .news-src {
   display: block;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-soft);
-  margin-top: 4px;
+  margin-top: 3px;
 }
 
 .loading-item {
