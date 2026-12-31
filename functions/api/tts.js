@@ -204,7 +204,11 @@ export async function onRequestPost(context) {
     direction = "차분하고 따뜻한 여성 목소리로 또박또박 읽어주세요: ";
   }
 
-  var models = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"];
+  var models = [
+    "gemini-3.8-flash-tts",
+    "gemini-3.1-flash-tts-preview",
+    "gemini-2.5-flash-preview-tts"
+  ];
   var lastStatus = 0;
   var lastDetail = "";
 

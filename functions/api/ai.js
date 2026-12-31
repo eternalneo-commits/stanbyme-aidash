@@ -55,7 +55,13 @@ export async function onRequestPost(context) {
     systemInstruction += " JSON 형식으로만 답하세요: {\"tag\":\"주제\",\"title\":\"표현 또는 질문\",\"meaning\":\"뜻 또는 정답\",\"example\":\"예문 또는 해설\"}.";
   }
 
-  var models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+  var models = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash"
+  ];
   var lastStatus = 0;
   var lastError = "";
 
