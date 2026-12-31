@@ -1147,6 +1147,22 @@ html[data-theme="light"] .soft-btn-primary:active {
   color: var(--text-soft);
 }
 
+.key-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.key-input-row .form-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.key-input-row .soft-btn {
+  flex: 0 0 auto;
+  padding: 12px 14px;
+}
+
 /* In-app News Article Reader */
 .modal-reader {
   max-width: 960px;

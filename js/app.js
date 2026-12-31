@@ -170,14 +170,22 @@
         prompt: prompt
       })
     }).then(function (res) {
-      if (!res.ok) throw new Error("AI HTTP " + res.status);
-      return res.json();
-    }).then(function (data) {
-      if (data && data.ok && data.mode === "gemini" && data.text) {
-        setAiStatus("gemini");
-        return { mode: "gemini", text: cleanMarkdown(data.text) };
-      }
-      return { mode: "local", text: "" };
+      return res.json().then(function (data) {
+        if (res.ok && data && data.ok && data.mode === "gemini" && data.text) {
+          setAiStatus("gemini");
+          return { mode: "gemini", text: cleanMarkdown(data.text) };
+        }
+        if (state.geminiKey && data && data.ok === false) {
+          setAiStatus("local");
+          return {
+            mode: "local",
+            text: "",
+            status: data.status || res.status,
+            error: data.error || "API 연결 실패"
+          };
+        }
+        return { mode: "local", text: "" };
+      });
     }).catch(function () {
       return { mode: "local", text: "" };
     });
@@ -998,6 +1006,18 @@
       showToast("저장된 Gemini API 키를 지웠어요.");
     });
 
+    el("btn-toggle-key-vis").addEventListener("click", function () {
+      var input = el("setting-gemini-key");
+      if (!input) return;
+      if (input.type === "password") {
+        input.type = "text";
+        this.textContent = "숨김";
+      } else {
+        input.type = "password";
+        this.textContent = "보기";
+      }
+    });
+
     function saveSettingsFromModal() {
       var kwEl = el("setting-keyword");
       var keyEl = el("setting-gemini-key");
@@ -1012,6 +1032,15 @@
       saveSettings();
       renderTopicTabs();
       closeModal("modal-settings");
+      if (state.geminiKey) {
+        callAI("briefing", "안녕하세요. 연결 테스트입니다. 짧게 인사만 한 문장으로 해주세요.").then(function (res) {
+          if (res.mode === "gemini") {
+            showToast("Gemini 연결 성공! 이제 밝은 AI 음성을 사용할 수 있어요.");
+          } else {
+            showToast("Gemini 연결 실패(" + (res.status || "오류") + "): " + (res.error || "키를 다시 확인해 주세요."));
+          }
+        });
+      }
       refreshAll(false);
     }
 

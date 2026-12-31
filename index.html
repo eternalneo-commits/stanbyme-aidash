@@ -316,8 +316,11 @@
 
           <label class="form-field form-full">
             <span>Gemini API Key (선택 · 미입력 시 스마트 요약 모드로 동작)</span>
-            <input id="setting-gemini-key" class="form-input" type="password" placeholder="AIza... (브라우저 localStorage에만 저장)" autocomplete="off" enterkeyhint="done" />
-            <small class="form-help">입력 후 상단 [저장] 또는 키보드 [완료/Enter]를 누르면 바로 적용됩니다.</small>
+            <div class="key-input-row">
+              <input id="setting-gemini-key" class="form-input" type="password" placeholder="AIza... (브라우저 localStorage에만 저장)" autocomplete="off" enterkeyhint="done" />
+              <button id="btn-toggle-key-vis" class="soft-btn" type="button">보기</button>
+            </div>
+            <small class="form-help">입력 후 상단 [저장] 또는 키보드 [완료/Enter]를 누르면 바로 연결 확인됩니다.</small>
           </label>
         </div>
       </div>

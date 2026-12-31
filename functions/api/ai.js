@@ -55,7 +55,8 @@ export async function onRequestPost(context) {
     systemInstruction += " JSON 형식으로만 답하세요: {\"tag\":\"주제\",\"title\":\"표현 또는 질문\",\"meaning\":\"뜻 또는 정답\",\"example\":\"예문 또는 해설\"}.";
   }
 
-  var models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  var models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+  var lastStatus = 0;
   var lastError = "";
 
   for (var i = 0; i < models.length; i++) {
@@ -64,7 +65,10 @@ export async function onRequestPost(context) {
     try {
       var res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -76,7 +80,15 @@ export async function onRequestPost(context) {
       });
 
       if (!res.ok) {
-        lastError = "Gemini " + model + " HTTP " + res.status;
+        lastStatus = res.status;
+        try {
+          var errJson = await res.json();
+          lastError = (errJson && errJson.error && errJson.error.message)
+            ? String(errJson.error.message).slice(0, 120)
+            : ("Gemini " + model + " HTTP " + res.status);
+        } catch (e) {
+          lastError = "Gemini " + model + " HTTP " + res.status;
+        }
         continue;
       }
 
@@ -95,13 +107,14 @@ export async function onRequestPost(context) {
         }), { headers: corsHeaders });
       }
     } catch (err) {
-      lastError = String(err && err.message ? err.message : err);
+      lastError = String(err && err.message ? err.message : err).slice(0, 120);
     }
   }
 
   return new Response(JSON.stringify({
     ok: false,
     mode: "local",
+    status: lastStatus,
     error: lastError || "Gemini API request failed"
   }), {
     status: 502,
