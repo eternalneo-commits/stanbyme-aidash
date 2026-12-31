@@ -576,7 +576,31 @@
     try { audio.preservesPitch = pitchPreserve; } catch (e) {}
     try { audio.webkitPreservesPitch = pitchPreserve; } catch (e) {}
     try { audio.mozPreservesPitch = pitchPreserve; } catch (e) {}
-    audio.playbackRate = isNativeCuteVoice ? 1.08 : (ttsLang.indexOf("en") === 0 ? 1.14 : 1.22);
+    audio.playbackRate = isNativeCuteVoice ? 1.0 : (ttsLang.indexOf("en") === 0 ? 1.14 : 1.22);
+  }
+
+  var ttsCache = {};
+
+  function playGeminiBlob(blob, sessionId) {
+    if (sessionId !== ttsSession) return;
+    var audio = ensureTtsAudio();
+    revokeTtsObjectUrl();
+    ttsObjectUrl = URL.createObjectURL(blob);
+    audio.src = ttsObjectUrl;
+    applyVoiceTuning(audio, true);
+    audio.onended = function () {
+      revokeTtsObjectUrl();
+    };
+    audio.onerror = function () {
+      revokeTtsObjectUrl();
+      if (sessionId === ttsSession) {
+        playNextTtsChunk(sessionId);
+      }
+    };
+    var p = audio.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(function () {});
+    }
   }
 
   function playHtmlAudioFallback(audioUrl, sessionId) {
@@ -622,7 +646,6 @@
           if (sessionId !== ttsSession) return;
           var src = ctx.createBufferSource();
           src.buffer = decoded;
-          // Slightly faster & naturally brighter pitch shift (works on webOS 6.0)
           src.playbackRate.value = ttsLang.indexOf("en") === 0 ? 1.12 : 1.18;
           if (src.detune) {
             src.detune.value = 140;
@@ -650,6 +673,13 @@
   }
 
   function tryGeminiCuteTts(text, lang, sessionId) {
+    var cleanText = String(text || "").replace(/[\r\n]+/g, " ").trim().slice(0, 420);
+    var cacheKey = (lang || "ko") + "|" + cleanText;
+    if (ttsCache[cacheKey]) {
+      playGeminiBlob(ttsCache[cacheKey], sessionId);
+      return Promise.resolve(true);
+    }
+
     var headers = { "Content-Type": "application/json" };
     if (state.geminiKey) {
       headers["X-Gemini-Key"] = state.geminiKey;
@@ -659,7 +689,7 @@
       method: "POST",
       headers: headers,
       body: JSON.stringify({
-        text: String(text || "").replace(/[\r\n]+/g, " ").trim().slice(0, 420),
+        text: cleanText,
         lang: lang || "ko",
         style: "cute"
       })
@@ -668,7 +698,7 @@
       if (!res.ok || ct.indexOf("audio/") === -1) {
         return res.json().then(function (info) {
           if (info && info.status) {
-            showToast("Gemini 음성 전환 실패(" + info.status + ") · 기본 음성으로 재생합니다");
+            showToast("Gemini 음성 전환 실패(" + info.status + ") · 기본 음성으로 재생");
           }
           return false;
         }).catch(function () {
@@ -676,25 +706,8 @@
         });
       }
       return res.blob().then(function (blob) {
-        if (sessionId !== ttsSession) return true;
-        var audio = ensureTtsAudio();
-        revokeTtsObjectUrl();
-        ttsObjectUrl = URL.createObjectURL(blob);
-        audio.src = ttsObjectUrl;
-        applyVoiceTuning(audio, true);
-        audio.onended = function () {
-          revokeTtsObjectUrl();
-        };
-        audio.onerror = function () {
-          revokeTtsObjectUrl();
-          if (sessionId === ttsSession) {
-            playNextTtsChunk(sessionId);
-          }
-        };
-        var p = audio.play();
-        if (p && typeof p.catch === "function") {
-          p.catch(function () {});
-        }
+        ttsCache[cacheKey] = blob;
+        playGeminiBlob(blob, sessionId);
         return true;
       });
     }).catch(function () {
@@ -1004,18 +1017,6 @@
       setAiStatus("local");
       saveSettings();
       showToast("저장된 Gemini API 키를 지웠어요.");
-    });
-
-    el("btn-toggle-key-vis").addEventListener("click", function () {
-      var input = el("setting-gemini-key");
-      if (!input) return;
-      if (input.type === "password") {
-        input.type = "text";
-        this.textContent = "숨김";
-      } else {
-        input.type = "password";
-        this.textContent = "보기";
-      }
     });
 
     function saveSettingsFromModal() {

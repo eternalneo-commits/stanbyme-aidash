@@ -199,15 +199,15 @@ export async function onRequestPost(context) {
     });
   }
 
-  var direction = "밝고 귀엽고 상냥한 젊은 여성 목소리로 자연스럽게 읽어주세요: ";
+  var styleText = "bright, cute, cheerful, youthful friendly female voice, slightly brisk natural pace";
   if (style === "calm") {
-    direction = "차분하고 따뜻한 여성 목소리로 또박또박 읽어주세요: ";
+    styleText = "warm, calm, clear friendly female voice, natural pace";
   }
 
+  // Fast low-latency Gemini 3.8 Flash-Lite TTS first, then 3.8 Flash TTS
   var models = [
-    "gemini-3.8-flash-tts",
-    "gemini-3.1-flash-tts-preview",
-    "gemini-2.5-flash-preview-tts"
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.8-flash-tts"
   ];
   var lastStatus = 0;
   var lastDetail = "";
@@ -228,7 +228,14 @@ export async function onRequestPost(context) {
           "x-goog-api-key": apiKey
         },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: direction + text }] }],
+          contents: [{
+            parts: [{
+              text: text,
+              speechMetadata: {
+                style: styleText
+              }
+            }]
+          }],
           generationConfig: {
             responseModalities: ["AUDIO"],
             speechConfig: {
@@ -270,10 +277,23 @@ export async function onRequestPost(context) {
         continue;
       }
 
-      var pcmBytes = base64ToBytes(inlineData.data);
-      var wavBytes = pcm16ToWav(pcmBytes, 24000);
+      var audioBytes = base64ToBytes(inlineData.data);
+      // Gemini 3.8 unary generateContent returns a complete RIFF WAV;
+      // only wrap with WAV header if upstream returned raw headerless PCM.
+      var isAlreadyWav =
+        audioBytes.length >= 12 &&
+        audioBytes[0] === 0x52 && // R
+        audioBytes[1] === 0x49 && // I
+        audioBytes[2] === 0x46 && // F
+        audioBytes[3] === 0x46 && // F
+        audioBytes[8] === 0x57 && // W
+        audioBytes[9] === 0x41 && // A
+        audioBytes[10] === 0x56 && // V
+        audioBytes[11] === 0x45;   // E
 
-      return new Response(wavBytes, {
+      var finalBytes = isAlreadyWav ? audioBytes : pcm16ToWav(audioBytes, 24000);
+
+      return new Response(finalBytes, {
         status: 200,
         headers: {
           "Content-Type": "audio/wav",
