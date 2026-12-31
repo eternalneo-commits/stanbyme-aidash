@@ -584,26 +584,126 @@
 
   var ttsCache = {};
 
-  function playGeminiBlob(blob, sessionId) {
+  function parseWavToAudioBuffer(ctx, arrayBuf) {
+    // Direct PCM16 little-endian parser — works on every webOS/Chromium version
+    // even if <audio> blob: URLs or WAV decodeAudioData fail.
+    var view = new DataView(arrayBuf);
+    var sampleRate = 24000;
+    var dataOffset = 0;
+    var dataLen = arrayBuf.byteLength;
+
+    if (
+      arrayBuf.byteLength >= 44 &&
+      view.getUint8(0) === 0x52 && // R
+      view.getUint8(1) === 0x49 && // I
+      view.getUint8(2) === 0x46 && // F
+      view.getUint8(3) === 0x46    // F
+    ) {
+      var sr = view.getUint32(24, true);
+      if (sr >= 8000 && sr <= 48000) sampleRate = sr;
+      var pos = 12;
+      while (pos + 8 <= arrayBuf.byteLength) {
+        var cid0 = view.getUint8(pos);
+        var cid1 = view.getUint8(pos + 1);
+        var cid2 = view.getUint8(pos + 2);
+        var cid3 = view.getUint8(pos + 3);
+        var csize = view.getUint32(pos + 4, true);
+        if (cid0 === 0x64 && cid1 === 0x61 && cid2 === 0x74 && cid3 === 0x61) { // "data"
+          dataOffset = pos + 8;
+          dataLen = Math.min(csize, arrayBuf.byteLength - dataOffset);
+          break;
+        }
+        pos += 8 + csize + (csize % 2);
+      }
+      if (dataOffset === 0) {
+        dataOffset = 44;
+        dataLen = Math.max(0, arrayBuf.byteLength - 44);
+      }
+    }
+
+    var sampleCount = Math.floor(dataLen / 2);
+    if (sampleCount <= 0) return null;
+
+    var audioBuf = ctx.createBuffer(1, sampleCount, sampleRate);
+    var channel = audioBuf.getChannelData(0);
+    for (var i = 0; i < sampleCount; i++) {
+      var s = view.getInt16(dataOffset + i * 2, true);
+      channel[i] = s < 0 ? s / 32768 : s / 32767;
+    }
+    return audioBuf;
+  }
+
+  function startAudioBuffer(ctx, audioBuf, sessionId, statusEl, label) {
+    if (sessionId !== ttsSession) return;
+    var src = ctx.createBufferSource();
+    src.buffer = audioBuf;
+    src.playbackRate.value = 1.0;
+    src.connect(ctx.destination);
+    ttsSourceNode = src;
+    src.onended = function () {
+      if (ttsSourceNode === src) ttsSourceNode = null;
+    };
+    try {
+      src.start(0);
+      if (statusEl && label) {
+        statusEl.className = "form-help status-ok";
+        statusEl.textContent = "✅ 재생 중: " + label;
+      }
+    } catch (e) {
+      if (statusEl) {
+        statusEl.className = "form-help status-err";
+        statusEl.textContent = "⚠️ 오디오 재생 실패: " + (e && e.message ? e.message : "unknown");
+      }
+    }
+  }
+
+  function playGeminiArrayBuffer(arrayBuf, sessionId, statusEl, label) {
+    if (sessionId !== ttsSession) return;
+    var ctx = ensureAudioContext();
+    if (!ctx) {
+      // Very old browser fallback
+      playGeminiBlobFallback(new Blob([arrayBuf], { type: "audio/wav" }), sessionId);
+      return;
+    }
+
+    // Try direct PCM16 buffer first (zero codec latency, 100% reliable on webOS 6.0)
+    try {
+      var directBuf = parseWavToAudioBuffer(ctx, arrayBuf);
+      if (directBuf) {
+        startAudioBuffer(ctx, directBuf, sessionId, statusEl, label);
+        return;
+      }
+    } catch (e) {}
+
+    // Fallback to browser decodeAudioData
+    if (typeof ctx.decodeAudioData === "function") {
+      ctx.decodeAudioData(arrayBuf.slice(0), function (decoded) {
+        startAudioBuffer(ctx, decoded, sessionId, statusEl, label);
+      }, function () {
+        if (statusEl) {
+          statusEl.className = "form-help status-err";
+          statusEl.textContent = "⚠️ 오디오 디코딩 실패";
+        } else if (sessionId === ttsSession) {
+          playNextTtsChunk(sessionId);
+        }
+      });
+    }
+  }
+
+  function playGeminiBlobFallback(blob, sessionId) {
     if (sessionId !== ttsSession) return;
     var audio = ensureTtsAudio();
     revokeTtsObjectUrl();
     ttsObjectUrl = URL.createObjectURL(blob);
     audio.src = ttsObjectUrl;
     applyVoiceTuning(audio, true);
-    audio.onended = function () {
-      revokeTtsObjectUrl();
-    };
+    audio.onended = function () { revokeTtsObjectUrl(); };
     audio.onerror = function () {
       revokeTtsObjectUrl();
-      if (sessionId === ttsSession) {
-        playNextTtsChunk(sessionId);
-      }
+      if (sessionId === ttsSession) playNextTtsChunk(sessionId);
     };
     var p = audio.play();
-    if (p && typeof p.catch === "function") {
-      p.catch(function () {});
-    }
+    if (p && typeof p.catch === "function") p.catch(function () {});
   }
 
   function playHtmlAudioFallback(audioUrl, sessionId) {
@@ -680,7 +780,7 @@
     var cleanText = String(text || "").replace(/[\r\n]+/g, " ").trim().slice(0, 420);
     var cacheKey = (lang || "ko") + "|" + voice + "|" + cleanText;
     if (!statusEl && ttsCache[cacheKey]) {
-      playGeminiBlob(ttsCache[cacheKey], sessionId);
+      playGeminiArrayBuffer(ttsCache[cacheKey], sessionId, null, "");
       return Promise.resolve(true);
     }
 
@@ -729,13 +829,10 @@
           return false;
         });
       }
-      return res.blob().then(function (blob) {
-        ttsCache[cacheKey] = blob;
-        if (statusEl) {
-          statusEl.className = "form-help status-ok";
-          statusEl.textContent = "✅ 재생 중: " + (model || engine || "Gemini") + " · " + usedVoice;
-        }
-        playGeminiBlob(blob, sessionId);
+      return res.arrayBuffer().then(function (buf) {
+        ttsCache[cacheKey] = buf;
+        var label = (model || engine || "Gemini") + " · " + usedVoice;
+        playGeminiArrayBuffer(buf, sessionId, statusEl, label);
         return true;
       });
     }).catch(function () {
