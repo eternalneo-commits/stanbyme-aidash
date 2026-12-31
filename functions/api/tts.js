@@ -1,7 +1,10 @@
 /* =========================================================
    Cloudflare Pages Function: /api/tts
-   Proxies Korean & English MP3 TTS audio for LG StanbyME
-   (with MP3 silence padding for StanbyME audio wake-up)
+   - GET:  Proxies Korean & English MP3 TTS (zero-key default,
+           with MP3 silence padding for StanbyME audio wake-up)
+   - POST: Optional Gemini AI TTS (bright & cute female voice
+           'Leda' / 'Zephyr') when GEMINI_API_KEY or X-Gemini-Key
+           is provided; client gracefully falls back to GET MP3.
    ========================================================= */
 
 var ALLOWED_LANGS = {
@@ -10,6 +13,12 @@ var ALLOWED_LANGS = {
   "en": "en-US",
   "en-US": "en-US",
   "en-GB": "en-GB"
+};
+
+var ALLOWED_VOICES = {
+  "cute": "Leda",      // Youthful, bright, cute female voice
+  "bright": "Zephyr",  // Bright, cheerful female voice
+  "calm": "Aoede"      // Breezy, calm female voice
 };
 
 var SILENT_FRAME_SIZE = 192; // MPEG-2 Layer III, 24kHz, 64kbps, mono = 24ms/frame
@@ -44,6 +53,49 @@ function padMp3IfMatching(rawBytes) {
   out.set(rawBytes, lead.length);
   out.set(tail, lead.length + rawBytes.length);
   return out;
+}
+
+function base64ToBytes(b64) {
+  var binary = atob(b64);
+  var len = binary.length;
+  var bytes = new Uint8Array(len);
+  for (var i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function pcm16ToWav(pcmBytes, sampleRate) {
+  // Add subtle 300ms leading silence for StanbyME speaker wake-up
+  var leadSamples = Math.floor(sampleRate * 0.3);
+  var leadBytes = leadSamples * 2;
+  var dataLen = leadBytes + pcmBytes.length;
+  var buffer = new ArrayBuffer(44 + dataLen);
+  var view = new DataView(buffer);
+
+  function writeStr(offset, str) {
+    for (var i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  }
+
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataLen, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataLen, true);
+
+  var outBytes = new Uint8Array(buffer);
+  outBytes.set(pcmBytes, 44 + leadBytes);
+  return outBytes;
 }
 
 export async function onRequestGet(context) {
@@ -107,4 +159,126 @@ export async function onRequestGet(context) {
       }
     });
   }
+}
+
+export async function onRequestPost(context) {
+  var corsHeaders = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Access-Control-Allow-Origin": "*"
+  };
+
+  var headerKey = (context.request.headers.get("X-Gemini-Key") || "").trim();
+  var serverKey = (context.env && context.env.GEMINI_API_KEY) ? String(context.env.GEMINI_API_KEY).trim() : "";
+  var apiKey = headerKey || serverKey;
+
+  if (!apiKey) {
+    return new Response(JSON.stringify({ ok: false, fallback: true, reason: "no_api_key" }), {
+      status: 200,
+      headers: corsHeaders
+    });
+  }
+
+  var body;
+  try {
+    body = await context.request.json();
+  } catch (e) {
+    return new Response(JSON.stringify({ ok: false, error: "Invalid JSON" }), {
+      status: 400,
+      headers: corsHeaders
+    });
+  }
+
+  var text = (body && body.text) ? String(body.text).replace(/\s+/g, " ").trim().slice(0, 420) : "";
+  var style = (body && body.style) ? String(body.style).trim() : "cute";
+  var voiceName = ALLOWED_VOICES[style] || "Leda";
+
+  if (!text) {
+    return new Response(JSON.stringify({ ok: false, error: "Missing text" }), {
+      status: 400,
+      headers: corsHeaders
+    });
+  }
+
+  var direction = "밝고 귀엽고 상냥한 젊은 여성 목소리로 자연스럽게 읽어주세요: ";
+  if (style === "calm") {
+    direction = "차분하고 따뜻한 여성 목소리로 또박또박 읽어주세요: ";
+  }
+
+  var endpoint =
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=" +
+    encodeURIComponent(apiKey);
+
+  try {
+    var res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: direction + text }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: {
+                voiceName: voiceName
+              }
+            }
+          }
+        }
+      })
+    });
+
+    if (!res.ok) {
+      return new Response(JSON.stringify({ ok: false, fallback: true, status: res.status }), {
+        status: 200,
+        headers: corsHeaders
+      });
+    }
+
+    var data = await res.json();
+    var inlineData =
+      data &&
+      data.candidates &&
+      data.candidates[0] &&
+      data.candidates[0].content &&
+      data.candidates[0].content.parts &&
+      data.candidates[0].content.parts[0] &&
+      data.candidates[0].content.parts[0].inlineData;
+
+    if (!inlineData || !inlineData.data) {
+      return new Response(JSON.stringify({ ok: false, fallback: true, reason: "empty_audio" }), {
+        status: 200,
+        headers: corsHeaders
+      });
+    }
+
+    var pcmBytes = base64ToBytes(inlineData.data);
+    var wavBytes = pcm16ToWav(pcmBytes, 24000);
+
+    return new Response(wavBytes, {
+      status: 200,
+      headers: {
+        "Content-Type": "audio/wav",
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+        "X-TTS-Engine": "gemini",
+        "X-TTS-Voice": voiceName
+      }
+    });
+  } catch (err) {
+    return new Response(JSON.stringify({ ok: false, fallback: true, error: String(err && err.message ? err.message : err) }), {
+      status: 200,
+      headers: corsHeaders
+    });
+  }
+}
+
+export async function onRequestOptions() {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, X-Gemini-Key"
+    }
+  });
 }

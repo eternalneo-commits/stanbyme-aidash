@@ -474,6 +474,15 @@
   }
 
   // ===== Server-proxied MP3 TTS (works reliably on LG StanbyME webOS 6.0) =====
+  var ttsObjectUrl = null;
+
+  function revokeTtsObjectUrl() {
+    if (ttsObjectUrl) {
+      try { URL.revokeObjectURL(ttsObjectUrl); } catch (e) {}
+      ttsObjectUrl = null;
+    }
+  }
+
   function stopSpeaking() {
     ttsSession += 1;
     ttsQueue = [];
@@ -483,6 +492,7 @@
         ttsAudio.currentTime = 0;
       } catch (e) {}
     }
+    revokeTtsObjectUrl();
     if (window.speechSynthesis) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
@@ -520,22 +530,39 @@
     return chunks.slice(0, 8);
   }
 
-  function playNextTtsChunk(sessionId) {
-    if (sessionId !== ttsSession || !ttsQueue.length) return;
-    var chunk = ttsQueue.shift();
-    var audioUrl = "/api/tts?lang=" + encodeURIComponent(ttsLang) + "&text=" + encodeURIComponent(chunk);
-
+  function ensureTtsAudio() {
     if (!ttsAudio) {
       ttsAudio = new Audio();
       ttsAudio.preload = "auto";
     }
-    ttsAudio.src = audioUrl;
-    ttsAudio.onended = function () {
+    return ttsAudio;
+  }
+
+  function applyVoiceTuning(audio, isNativeCuteVoice) {
+    // Keep Gemini's native cute female voice untouched; apply a gentle
+    // bright/cute pitch lift to zero-key MP3 fallback for StanbyME.
+    var pitchPreserve = isNativeCuteVoice ? true : false;
+    try { audio.preservesPitch = pitchPreserve; } catch (e) {}
+    try { audio.webkitPreservesPitch = pitchPreserve; } catch (e) {}
+    try { audio.mozPreservesPitch = pitchPreserve; } catch (e) {}
+    audio.playbackRate = isNativeCuteVoice ? 1.0 : (ttsLang.indexOf("en") === 0 ? 1.08 : 1.11);
+  }
+
+  function playNextTtsChunk(sessionId) {
+    if (sessionId !== ttsSession || !ttsQueue.length) return;
+    var chunk = ttsQueue.shift();
+    var audioUrl = "/api/tts?lang=" + encodeURIComponent(ttsLang) + "&text=" + encodeURIComponent(chunk);
+    var audio = ensureTtsAudio();
+
+    revokeTtsObjectUrl();
+    audio.src = audioUrl;
+    applyVoiceTuning(audio, false);
+    audio.onended = function () {
       if (sessionId === ttsSession) {
         playNextTtsChunk(sessionId);
       }
     };
-    ttsAudio.onerror = function () {
+    audio.onerror = function () {
       if (sessionId === ttsSession) {
         if (ttsQueue.length) {
           playNextTtsChunk(sessionId);
@@ -545,7 +572,7 @@
       }
     };
 
-    var playPromise = ttsAudio.play();
+    var playPromise = audio.play();
     if (playPromise && typeof playPromise.catch === "function") {
       playPromise.catch(function () {
         if (sessionId === ttsSession) {
@@ -555,6 +582,56 @@
     }
   }
 
+  function tryGeminiCuteTts(text, lang, sessionId) {
+    var headers = { "Content-Type": "application/json" };
+    if (state.geminiKey) {
+      headers["X-Gemini-Key"] = state.geminiKey;
+    }
+
+    return fetch("/api/tts", {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({
+        text: String(text || "").replace(/[\r\n]+/g, " ").trim().slice(0, 420),
+        lang: lang || "ko",
+        style: "cute"
+      })
+    }).then(function (res) {
+      var ct = (res.headers.get("Content-Type") || "").toLowerCase();
+      if (!res.ok || ct.indexOf("audio/") === -1) {
+        return false;
+      }
+      return res.blob().then(function (blob) {
+        if (sessionId !== ttsSession) return true;
+        var audio = ensureTtsAudio();
+        revokeTtsObjectUrl();
+        ttsObjectUrl = URL.createObjectURL(blob);
+        audio.src = ttsObjectUrl;
+        applyVoiceTuning(audio, true);
+        audio.onended = function () {
+          revokeTtsObjectUrl();
+        };
+        audio.onerror = function () {
+          revokeTtsObjectUrl();
+          if (sessionId === ttsSession) {
+            playNextTtsChunk(sessionId);
+          }
+        };
+        var p = audio.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(function () {
+            if (sessionId === ttsSession) {
+              showToast("화면 터치 후 다시 읽어주기를 눌러주세요.");
+            }
+          });
+        }
+        return true;
+      });
+    }).catch(function () {
+      return false;
+    });
+  }
+
   function speakText(text, lang) {
     stopSpeaking();
     var chunks = splitTextForTts(text);
@@ -562,8 +639,19 @@
     ttsLang = lang || "ko";
     ttsQueue = chunks;
     var sessionId = ttsSession;
-    showToast("음성으로 읽어드리고 있어요...");
-    playNextTtsChunk(sessionId);
+    showToast("밝은 여성 음성으로 읽어드리고 있어요...");
+
+    // Try Gemini cute female voice ('Leda') first if server/client key is set;
+    // otherwise play the tuned bright MP3 fallback immediately.
+    if (state.geminiKey || state.aiMode === "gemini") {
+      tryGeminiCuteTts(text, ttsLang, sessionId).then(function (played) {
+        if (!played && sessionId === ttsSession) {
+          playNextTtsChunk(sessionId);
+        }
+      });
+    } else {
+      playNextTtsChunk(sessionId);
+    }
   }
 
   function renderTopicTabs() {
