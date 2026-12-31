@@ -196,6 +196,8 @@ var ALLOWED_VOICE_NAMES = {
   "Puck": "Puck",
   "Sulafat": "Sulafat",
   "Callirrhoe": "Callirrhoe",
+  "Despina": "Despina",
+  "Vindemiatrix": "Vindemiatrix",
   "Autonoe": "Autonoe"
 };
 
@@ -212,7 +214,9 @@ var ALLOWED_VOICE_NAMES = {
   }
 
   var styleText = "bright, cute, cheerful, youthful friendly female voice, slightly brisk natural pace";
-  if (style === "calm") {
+  if (voiceName === "Despina" || voiceName === "Sulafat" || voiceName === "Callirrhoe" || voiceName === "Vindemiatrix" || voiceName === "Aoede") {
+    styleText = "warm, smooth, slightly husky, intimate, relaxed conversational female voice, natural unhurried charm";
+  } else if (style === "calm") {
     styleText = "warm, calm, clear friendly female voice, natural pace";
   }
 
