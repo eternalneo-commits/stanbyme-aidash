@@ -201,7 +201,7 @@ var ALLOWED_VOICE_NAMES = {
   "Autonoe": "Autonoe"
 };
 
-  var text = (body && body.text) ? String(body.text).replace(/\s+/g, " ").trim().slice(0, 420) : "";
+  var text = (body && body.text) ? String(body.text).replace(/\s+/g, " ").trim().slice(0, 1200) : "";
   var style = (body && body.style) ? String(body.style).trim() : "cute";
   var reqVoice = (body && body.voice) ? String(body.voice).trim() : "";
   var voiceName = ALLOWED_VOICE_NAMES[reqVoice] || ALLOWED_VOICES[style] || "Leda";
@@ -260,6 +260,7 @@ var ALLOWED_VOICE_NAMES = {
       }
     ];
 
+    var retried429 = false;
     for (var a = 0; a < attempts.length; a++) {
       try {
         var res = await fetch(endpoint, {
@@ -280,6 +281,12 @@ var ALLOWED_VOICE_NAMES = {
               : ("HTTP " + res.status);
           } catch (e) {
             lastDetail = "HTTP " + res.status;
+          }
+          if ((res.status === 429 || res.status === 503) && !retried429) {
+            retried429 = true;
+            await new Promise(function (resolve) { setTimeout(resolve, 900); });
+            a -= 1;
+            continue;
           }
           // Only retry without speech_metadata on 400
           if (res.status === 400 && a === 0) continue;

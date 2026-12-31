@@ -777,10 +777,10 @@
 
   function tryGeminiCuteTts(text, lang, sessionId, overrideVoice, statusEl) {
     var voice = overrideVoice || state.voice || "Leda";
-    var cleanText = String(text || "").replace(/[\r\n]+/g, " ").trim().slice(0, 420);
+    var cleanText = String(text || "").replace(/[\r\n]+/g, " ").trim().slice(0, 1100);
     var cacheKey = (lang || "ko") + "|" + voice + "|" + cleanText;
-    if (!statusEl && ttsCache[cacheKey]) {
-      playGeminiArrayBuffer(ttsCache[cacheKey], sessionId, null, "");
+    if (ttsCache[cacheKey]) {
+      playGeminiArrayBuffer(ttsCache[cacheKey], sessionId, statusEl, voice + " (캐시 즉시 재생)");
       return Promise.resolve(true);
     }
 
@@ -811,13 +811,16 @@
 
       if (!res.ok || ct.indexOf("audio/") === -1) {
         return res.json().then(function (info) {
-          var msg = "Gemini 음성 실패";
-          if (info && info.status) msg += " (" + info.status + ")";
-          if (info && info.detail) msg += ": " + info.detail;
+          var msg = "잠시 후 다시 눌러주세요";
+          if (info && info.status === 429) {
+            msg = "요청 한도 초과(429) · 1분 뒤 다시 눌러주세요";
+          } else if (info && info.status) {
+            msg = "Gemini 음성 오류 (" + info.status + ")";
+          }
           if (statusEl) {
             statusEl.className = "form-help status-err";
             statusEl.textContent = "⚠️ " + msg;
-          } else if (info && info.status) {
+          } else {
             showToast(msg);
           }
           return false;
@@ -839,6 +842,8 @@
       if (statusEl) {
         statusEl.className = "form-help status-err";
         statusEl.textContent = "⚠️ 네트워크 오류로 음성을 불러오지 못했습니다.";
+      } else {
+        showToast("음성 요청에 실패했어요. 잠시 후 다시 눌러주세요.");
       }
       return false;
     });
@@ -856,11 +861,8 @@
     ensureAudioContext();
 
     if (state.geminiKey || state.aiMode === "gemini") {
-      tryGeminiCuteTts(text, ttsLang, sessionId).then(function (played) {
-        if (!played && sessionId === ttsSession) {
-          playNextTtsChunk(sessionId);
-        }
-      });
+      // Do NOT silently fall back to the low Google Translate MP3 when user configured Gemini!
+      tryGeminiCuteTts(text, ttsLang, sessionId);
     } else {
       playNextTtsChunk(sessionId);
     }
@@ -1161,13 +1163,15 @@
       var sessionId = ttsSession;
       var sample = "안녕하세요! 오늘도 기분 좋은 하루 보내세요.";
 
-      tryGeminiCuteTts(sample, "ko", sessionId, chosen, statusEl).then(function (played) {
-        if (!played && sessionId === ttsSession) {
-          ttsLang = "ko";
-          ttsQueue = [sample];
-          playNextTtsChunk(sessionId);
-        }
-      });
+      if (state.geminiKey || state.aiMode === "gemini") {
+        tryGeminiCuteTts(sample, "ko", sessionId, chosen, statusEl);
+      } else {
+        ttsLang = "ko";
+        ttsQueue = [sample];
+        statusEl.className = "form-help";
+        statusEl.textContent = "기본 음성(API 키 미입력)으로 재생합니다.";
+        playNextTtsChunk(sessionId);
+      }
     });
 
     el("btn-clear-key").addEventListener("click", function () {
