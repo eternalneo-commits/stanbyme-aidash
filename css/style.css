@@ -653,6 +653,10 @@ button {
   transform: scale(0.97);
 }
 
+.prompt-chip:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .prompt-emoji {
   font-size: 28px;
   line-height: 1;
@@ -785,6 +789,7 @@ button {
   font-size: 14px;
   font-weight: 700;
   color: var(--text);
+  transition: transform 0.1s ease, opacity 0.15s ease, background 0.15s ease;
 }
 
 .soft-btn:hover, .soft-btn:active {
@@ -795,10 +800,30 @@ button {
   background: var(--cyan);
   color: #06131f;
   border-color: transparent;
+}
+
+.learning-actions .soft-btn-primary {
   margin-left: auto;
 }
 
-html[data-theme="light"] .soft-btn-primary {
+.soft-btn-primary:hover,
+.soft-btn-primary:focus {
+  background: var(--cyan);
+  color: #06131f;
+  opacity: 0.94;
+}
+
+.soft-btn-primary:active {
+  background: var(--cyan);
+  color: #06131f;
+  opacity: 0.82;
+  transform: scale(0.97);
+}
+
+html[data-theme="light"] .soft-btn-primary,
+html[data-theme="light"] .soft-btn-primary:hover,
+html[data-theme="light"] .soft-btn-primary:focus,
+html[data-theme="light"] .soft-btn-primary:active {
   color: #ffffff;
 }
 
@@ -902,22 +927,31 @@ html[data-theme="light"] .soft-btn-primary {
 }
 
 .news-modal-item {
+  width: 100%;
+  text-align: left;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 15px 18px;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.news-modal-item a {
+.news-modal-item:hover,
+.news-modal-item:active {
+  background: var(--surface-hover);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.news-modal-item-title {
   color: var(--text);
-  text-decoration: none;
   font-size: 18px;
   font-weight: 700;
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: 5px;
+  line-height: 1.4;
 }
 
-.news-modal-item span {
+.news-modal-item-meta {
   font-size: 13px;
   color: var(--text-soft);
 }
@@ -964,59 +998,80 @@ html[data-theme="light"] .soft-btn-primary {
   color: var(--text-soft);
 }
 
-/* Standby Ambient Overlay */
-.standby-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: radial-gradient(circle at center, #111c33 0%, #060a14 75%);
-  color: #f4f7fc;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 40px;
-}
-
-.standby-inner {
+/* In-app News Article Reader */
+.modal-reader {
   max-width: 960px;
+  width: 94vw;
+  height: 88vh;
+  max-height: 88vh;
+  padding: 22px 26px;
+  gap: 14px;
+}
+
+.reader-topbar {
+  flex: 0 0 auto;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 18px;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
 }
 
-.standby-date {
+.reader-nav-btns {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.reader-header {
+  flex: 0 0 auto;
+}
+
+.reader-title {
   font-size: 26px;
-  font-weight: 600;
-  color: #9aa8c3;
-}
-
-.standby-clock {
-  font-size: 170px;
   font-weight: 800;
-  line-height: 0.95;
-  letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
 }
 
-.standby-weather {
-  font-size: 28px;
-  font-weight: 700;
-  color: #38bdf8;
+.reader-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 22px 26px;
+  font-size: 21px;
+  line-height: 1.72;
+  color: var(--text);
+  user-select: text;
 }
 
-.standby-brief {
-  font-size: 28px;
-  line-height: 1.5;
-  color: #d6e0f0;
-  max-width: 820px;
+.reader-body p {
+  margin-bottom: 18px;
 }
 
-.standby-hint {
-  margin-top: 24px;
-  font-size: 16px;
-  color: rgba(255, 255, 255, 0.38);
+.reader-body p:last-child {
+  margin-bottom: 0;
+}
+
+.reader-notice {
+  font-size: 15px;
+  color: var(--text-muted);
+  margin-top: 12px;
+}
+
+/* Spinning refresh feedback */
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.is-spinning .btn-glyph {
+  display: inline-block;
+  animation: spin 0.8s linear infinite;
 }
 
 /* Toast */

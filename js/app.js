@@ -4,7 +4,6 @@
   var STORAGE_KEY = "stanbyme_aidash_v1";
   var DATA = window.AIDASH_DATA;
   var WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
-  var WEEKDAYS_FULL = ["일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일"];
   var CITY_ORDER = Object.keys(DATA.cities);
 
   var state = {
@@ -25,9 +24,17 @@
     aiMode: "local",
     activePrompt: null,
     activeResultText: "",
+    activeArticleText: "",
     promptVariant: {},
-    nextRefreshAt: Date.now() + 15 * 60 * 1000
+    nextRefreshAt: Date.now() + 15 * 60 * 1000,
+    refreshing: false
   };
+
+  // Audio TTS Player state (replaces broken webOS speechSynthesis)
+  var ttsAudio = null;
+  var ttsQueue = [];
+  var ttsLang = "ko";
+  var ttsSession = 0;
 
   function el(id) {
     return document.getElementById(id);
@@ -79,7 +86,7 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
       box.classList.add("hidden");
-    }, 2400);
+    }, 2200);
   }
 
   function applyTheme() {
@@ -115,25 +122,18 @@
 
     var timeText = pad2(h12) + ":" + pad2(m);
     var dateShort = now.getFullYear() + "년 " + (now.getMonth() + 1) + "월 " + now.getDate() + "일 (" + WEEKDAYS[now.getDay()] + ")";
-    var dateFull = now.getFullYear() + "년 " + (now.getMonth() + 1) + "월 " + now.getDate() + "일 " + WEEKDAYS_FULL[now.getDay()];
 
     el("rail-time").textContent = timeText;
     el("rail-ampm").textContent = ampm;
     el("rail-date").textContent = dateShort;
-    el("standby-clock").textContent = pad2(h) + ":" + pad2(m);
-    el("standby-date").textContent = dateFull;
 
     var period = getDayPeriod(h);
     el("day-mode-badge").textContent = period.badge;
     el("briefing-title").textContent = period.title;
     el("rail-greeting").textContent = period.greeting;
 
-    var leftMs = state.nextRefreshAt - Date.now();
-    if (leftMs <= 0) {
+    if (!state.refreshing && Date.now() >= state.nextRefreshAt) {
       refreshAll(true);
-    } else {
-      var leftMin = Math.max(1, Math.ceil(leftMs / 60000));
-      el("refresh-countdown").textContent = leftMin + "분";
     }
   }
 
@@ -224,11 +224,6 @@
     var today = w.today;
     var air = w.air;
 
-    el("top-weather-icon").textContent = cur.icon;
-    el("top-weather-city").textContent = w.city;
-    el("top-weather-temp").textContent = cur.temp !== null ? cur.temp + "°" : "--°";
-    el("top-pm-label").textContent = "초미세먼지 " + (air.pm25Grade ? air.pm25Grade.label : "-");
-
     el("btn-cycle-city").textContent = w.city + " ▾";
     el("env-icon").textContent = cur.icon;
     el("env-temp").textContent = cur.temp !== null ? cur.temp + "°" : "--°";
@@ -250,13 +245,11 @@
 
     var now = new Date();
     el("briefing-time").textContent = pad2(now.getHours()) + ":" + pad2(now.getMinutes());
-    el("standby-weather").textContent = cur.icon + " " + w.city + " " + cur.temp + "° · 초미세먼지 " + air.pm25Grade.label;
 
     var localBrief = buildLocalBriefing(w);
     state.briefingText = localBrief;
     el("briefing-summary").textContent = localBrief;
     el("briefing-source").textContent = "실시간 기상";
-    el("standby-brief").textContent = localBrief;
 
     var aiPrompt =
       "지역: " + w.city +
@@ -274,7 +267,6 @@
         state.briefingText = res.text;
         el("briefing-summary").textContent = res.text;
         el("briefing-source").textContent = "Gemini 브리핑";
-        el("standby-brief").textContent = res.text;
       }
     });
   }
@@ -481,20 +473,97 @@
     }
   }
 
+  // ===== Server-proxied MP3 TTS (works reliably on LG StanbyME webOS 6.0) =====
+  function stopSpeaking() {
+    ttsSession += 1;
+    ttsQueue = [];
+    if (ttsAudio) {
+      try {
+        ttsAudio.pause();
+        ttsAudio.currentTime = 0;
+      } catch (e) {}
+    }
+    if (window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+  }
+
+  function splitTextForTts(text) {
+    var cleaned = String(text || "")
+      .replace(/[\r\n]+/g, ". ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) return [];
+
+    var parts = cleaned.split(/(?<=[.!?])\s+/);
+    var chunks = [];
+    var current = "";
+
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].trim();
+      if (!p) continue;
+      if ((current + " " + p).trim().length <= 165) {
+        current = (current + " " + p).trim();
+      } else {
+        if (current) chunks.push(current);
+        if (p.length <= 165) {
+          current = p;
+        } else {
+          for (var j = 0; j < p.length; j += 160) {
+            chunks.push(p.slice(j, j + 160));
+          }
+          current = "";
+        }
+      }
+    }
+    if (current) chunks.push(current);
+    return chunks.slice(0, 8);
+  }
+
+  function playNextTtsChunk(sessionId) {
+    if (sessionId !== ttsSession || !ttsQueue.length) return;
+    var chunk = ttsQueue.shift();
+    var audioUrl = "/api/tts?lang=" + encodeURIComponent(ttsLang) + "&text=" + encodeURIComponent(chunk);
+
+    if (!ttsAudio) {
+      ttsAudio = new Audio();
+      ttsAudio.preload = "auto";
+    }
+    ttsAudio.src = audioUrl;
+    ttsAudio.onended = function () {
+      if (sessionId === ttsSession) {
+        playNextTtsChunk(sessionId);
+      }
+    };
+    ttsAudio.onerror = function () {
+      if (sessionId === ttsSession) {
+        if (ttsQueue.length) {
+          playNextTtsChunk(sessionId);
+        } else {
+          showToast("음성을 불러오지 못했어요.");
+        }
+      }
+    };
+
+    var playPromise = ttsAudio.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(function () {
+        if (sessionId === ttsSession) {
+          showToast("화면 터치 후 다시 읽어주기를 눌러주세요.");
+        }
+      });
+    }
+  }
+
   function speakText(text, lang) {
-    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-      showToast("이 브라우저는 음성 읽기를 지원하지 않아요.");
-      return;
-    }
-    try {
-      window.speechSynthesis.cancel();
-      var utter = new SpeechSynthesisUtterance(text);
-      utter.lang = lang || "ko-KR";
-      utter.rate = 0.96;
-      window.speechSynthesis.speak(utter);
-    } catch (e) {
-      showToast("음성 재생에 실패했어요.");
-    }
+    stopSpeaking();
+    var chunks = splitTextForTts(text);
+    if (!chunks.length) return;
+    ttsLang = lang || "ko";
+    ttsQueue = chunks;
+    var sessionId = ttsSession;
+    showToast("음성으로 읽어드리고 있어요...");
+    playNextTtsChunk(sessionId);
   }
 
   function renderTopicTabs() {
@@ -545,17 +614,12 @@
   function closeModal(id) {
     var m = el(id);
     if (m) m.classList.add("hidden");
-    if (window.speechSynthesis) {
-      try { window.speechSynthesis.cancel(); } catch (e) {}
-    }
+    stopSpeaking();
   }
 
   function closeTopOverlay() {
-    if (!el("standby-overlay").classList.contains("hidden")) {
-      el("standby-overlay").classList.add("hidden");
-      return true;
-    }
-    var modals = ["modal-result", "modal-news", "modal-memo", "modal-settings"];
+    // Unwind in strict top-to-bottom order so Back(461) works smoothly!
+    var modals = ["modal-article", "modal-result", "modal-news", "modal-memo", "modal-settings"];
     for (var i = 0; i < modals.length; i++) {
       if (!el(modals[i]).classList.contains("hidden")) {
         closeModal(modals[i]);
@@ -572,28 +636,71 @@
     el("news-modal-title").textContent = activeTab ? activeTab.textContent : "주요 뉴스";
 
     if (!state.newsItems.length) {
-      list.innerHTML = '<div class="news-modal-item">불러온 기사가 없습니다.</div>';
+      list.innerHTML = '<div class="news-modal-item"><span class="news-modal-item-title">불러온 기사가 없습니다.</span></div>';
     } else {
       for (var i = 0; i < state.newsItems.length; i++) {
-        var item = state.newsItems[i];
-        var box = document.createElement("div");
-        box.className = "news-modal-item";
-        var a = document.createElement("a");
-        a.href = item.link || "#";
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        a.textContent = item.title;
-        var meta = document.createElement("span");
-        meta.textContent = item.source + (item.pubDate ? " · " + formatTimeAgo(item.pubDate) : "");
-        box.appendChild(a);
-        box.appendChild(meta);
-        list.appendChild(box);
+        (function (item) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "news-modal-item";
+          var titleSpan = document.createElement("span");
+          titleSpan.className = "news-modal-item-title";
+          titleSpan.textContent = item.title;
+          var metaSpan = document.createElement("span");
+          metaSpan.className = "news-modal-item-meta";
+          metaSpan.textContent = item.source + (item.pubDate ? " · " + formatTimeAgo(item.pubDate) : "") + " · 터치해서 기사 읽기";
+          btn.appendChild(titleSpan);
+          btn.appendChild(metaSpan);
+          btn.addEventListener("click", function () {
+            openArticleReader(item);
+          });
+          list.appendChild(btn);
+        })(state.newsItems[i]);
       }
     }
     openModal("modal-news");
   }
 
+  function openArticleReader(item) {
+    stopSpeaking();
+    el("article-meta").textContent = item.source + (item.pubDate ? " · " + formatTimeAgo(item.pubDate) : "");
+    el("article-title").textContent = item.title;
+    el("article-body").innerHTML = "<p>기사 본문을 불러오고 있어요...</p>";
+    state.activeArticleText = item.title;
+    openModal("modal-article");
+
+    if (!item.link) {
+      el("article-body").innerHTML = "<p>이 기사는 요약 제목만 제공됩니다.</p>";
+      return;
+    }
+
+    fetch("/api/article?url=" + encodeURIComponent(item.link))
+      .then(function (res) {
+        return res.json();
+      })
+      .then(function (data) {
+        var bodyEl = el("article-body");
+        bodyEl.innerHTML = "";
+        if (data && data.ok && data.paragraphs && data.paragraphs.length) {
+          state.activeArticleText = item.title + ". " + data.paragraphs.slice(0, 4).join(" ");
+          for (var i = 0; i < data.paragraphs.length; i++) {
+            var p = document.createElement("p");
+            p.textContent = data.paragraphs[i];
+            bodyEl.appendChild(p);
+          }
+        } else {
+          var fallbackP = document.createElement("p");
+          fallbackP.textContent = (data && data.description) ? data.description : "원문 본문을 자동으로 추출하지 못했습니다. 위 '← 목록' 또는 '대시보드 복귀' 버튼을 눌러 돌아갈 수 있습니다.";
+          bodyEl.appendChild(fallbackP);
+        }
+      })
+      .catch(function () {
+        el("article-body").innerHTML = "<p>기사 본문을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</p>";
+      });
+  }
+
   function requestExit() {
+    stopSpeaking();
     if (window.parent && window.parent !== window) {
       window.parent.postMessage({ type: "STANBYME_EXIT" }, "*");
     } else if (window.webOSSystem && typeof window.webOSSystem.platformBack === "function") {
@@ -606,23 +713,30 @@
   }
 
   function refreshAll(isAuto) {
+    state.refreshing = true;
     state.nextRefreshAt = Date.now() + state.intervalMin * 60 * 1000;
+    var btn = el("btn-refresh");
+    var lbl = el("refresh-label");
+    if (btn) btn.classList.add("is-spinning");
+    if (lbl) lbl.textContent = "갱신 중";
     if (!isAuto) showToast("최신 정보를 새로고침하고 있어요...");
-    fetchWeather();
-    fetchNews();
+
+    Promise.all([fetchWeather(), fetchNews()]).then(function () {
+      state.refreshing = false;
+      if (btn) btn.classList.remove("is-spinning");
+      if (lbl) lbl.textContent = "새로고침";
+      if (!isAuto) showToast("최신 정보로 업데이트했어요.");
+    }).catch(function () {
+      state.refreshing = false;
+      if (btn) btn.classList.remove("is-spinning");
+      if (lbl) lbl.textContent = "새로고침";
+    });
   }
 
   function bindEvents() {
     el("btn-refresh").addEventListener("click", function () {
+      if (state.refreshing) return;
       refreshAll(false);
-    });
-
-    el("btn-standby").addEventListener("click", function () {
-      el("standby-overlay").classList.remove("hidden");
-    });
-
-    el("standby-overlay").addEventListener("click", function () {
-      el("standby-overlay").classList.add("hidden");
     });
 
     el("btn-theme").addEventListener("click", function () {
@@ -685,6 +799,21 @@
 
     el("btn-news-all").addEventListener("click", openNewsModal);
 
+    el("btn-article-back-list").addEventListener("click", function () {
+      closeModal("modal-article");
+    });
+
+    el("btn-article-home").addEventListener("click", function () {
+      closeModal("modal-article");
+      closeModal("modal-news");
+    });
+
+    el("btn-article-speak").addEventListener("click", function () {
+      if (state.activeArticleText) {
+        speakText(state.activeArticleText, "ko");
+      }
+    });
+
     var topicBtns = el("news-topics").querySelectorAll(".topic-tab");
     for (var i = 0; i < topicBtns.length; i++) {
       topicBtns[i].addEventListener("click", function () {
@@ -732,7 +861,7 @@
     el("btn-learn-speak").addEventListener("click", function () {
       var deck = DATA.learning[state.learnKind] || DATA.learning.english;
       var card = deck[state.learnIndex];
-      speakText(card.speak || card.title, state.learnKind === "english" ? "en-US" : "ko-KR");
+      speakText(card.speak || card.title, state.learnKind === "english" ? "en-US" : "ko");
     });
 
     el("btn-learn-next").addEventListener("click", function () {
@@ -740,6 +869,7 @@
       state.learnIndex = (state.learnIndex + 1) % deck.length;
       state.learnMasked = state.learnKind === "quiz";
       renderLearningCard();
+      this.blur();
     });
 
     el("btn-result-retry").addEventListener("click", function () {
@@ -750,7 +880,7 @@
 
     el("btn-result-speak").addEventListener("click", function () {
       if (state.activeResultText) {
-        speakText(state.activeResultText, "ko-KR");
+        speakText(state.activeResultText, "ko");
       }
     });
 

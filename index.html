@@ -20,24 +20,10 @@
         <span id="ai-status-pill" class="status-pill status-local" title="Gemini API 상태">스마트 요약</span>
       </div>
 
-      <div class="top-center">
-        <div id="top-weather-mini" class="top-weather-mini">
-          <span id="top-weather-icon" class="mini-icon">🌤️</span>
-          <span id="top-weather-city">서울</span>
-          <strong id="top-weather-temp">--°</strong>
-          <span class="mini-sep">·</span>
-          <span id="top-pm-label">미세먼지 확인 중</span>
-        </div>
-      </div>
-
       <div class="top-right">
         <button id="btn-refresh" class="icon-btn" type="button" title="지금 새로고침" aria-label="새로고침">
           <span class="btn-glyph">↻</span>
-          <span id="refresh-countdown" class="btn-sub">15분</span>
-        </button>
-        <button id="btn-standby" class="icon-btn" type="button" title="스탠바이 시계 뷰" aria-label="스탠바이 뷰">
-          <span class="btn-glyph">▣</span>
-          <span class="btn-sub">스탠바이</span>
+          <span id="refresh-label" class="btn-sub">새로고침</span>
         </button>
         <button id="btn-theme" class="icon-btn" type="button" title="테마 전환" aria-label="테마 전환">
           <span id="theme-glyph" class="btn-glyph">☀️</span>
@@ -330,14 +316,24 @@
       </div>
     </div>
 
-    <!-- 스탠바이 앰비언트 시계 뷰 -->
-    <div id="standby-overlay" class="standby-overlay hidden">
-      <div class="standby-inner">
-        <div id="standby-date" class="standby-date">2026년 12월 31일 목요일</div>
-        <div id="standby-clock" class="standby-clock">00:00</div>
-        <div id="standby-weather" class="standby-weather">🌤️ 서울 --° · 초미세먼지 --</div>
-        <p id="standby-brief" class="standby-brief">화면을 터치하면 대시보드로 돌아갑니다.</p>
-        <div class="standby-hint">아무 곳이나 터치해 복귀</div>
+    <!-- 뉴스 기사 인앱 뷰어 모달 (대시보드 복귀 · 리모컨 Back 키 유지) -->
+    <div id="modal-article" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-panel modal-reader">
+        <div class="reader-topbar">
+          <div class="reader-nav-btns">
+            <button id="btn-article-back-list" class="soft-btn" type="button">← 목록</button>
+            <button id="btn-article-home" class="soft-btn soft-btn-primary" type="button">대시보드 복귀</button>
+          </div>
+          <div class="reader-nav-btns">
+            <button id="btn-article-speak" class="soft-btn" type="button">🔊 읽어주기</button>
+            <button class="modal-close" data-close="modal-article" type="button" aria-label="닫기">✕</button>
+          </div>
+        </div>
+        <div class="reader-header">
+          <div id="article-meta" class="modal-badge">뉴스 기사</div>
+          <h3 id="article-title" class="reader-title">기사를 불러오는 중...</h3>
+        </div>
+        <div id="article-body" class="reader-body">본문을 불러오고 있습니다...</div>
       </div>
     </div>
 
