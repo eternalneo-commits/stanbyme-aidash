@@ -204,72 +204,96 @@ export async function onRequestPost(context) {
     direction = "차분하고 따뜻한 여성 목소리로 또박또박 읽어주세요: ";
   }
 
-  var endpoint =
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=" +
-    encodeURIComponent(apiKey);
+  var models = ["gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"];
+  var lastStatus = 0;
+  var lastDetail = "";
 
-  try {
-    var res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: direction + text }] }],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName: voiceName
+  for (var i = 0; i < models.length; i++) {
+    var model = models[i];
+    var endpoint =
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+      model +
+      ":generateContent?key=" +
+      encodeURIComponent(apiKey);
+
+    try {
+      var res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: direction + text }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: voiceName
+                }
               }
             }
           }
+        })
+      });
+
+      if (!res.ok) {
+        lastStatus = res.status;
+        try {
+          var errJson = await res.json();
+          lastDetail = (errJson && errJson.error && errJson.error.message)
+            ? String(errJson.error.message).slice(0, 140)
+            : ("HTTP " + res.status);
+        } catch (e) {
+          lastDetail = "HTTP " + res.status;
         }
-      })
-    });
-
-    if (!res.ok) {
-      return new Response(JSON.stringify({ ok: false, fallback: true, status: res.status }), {
-        status: 200,
-        headers: corsHeaders
-      });
-    }
-
-    var data = await res.json();
-    var inlineData =
-      data &&
-      data.candidates &&
-      data.candidates[0] &&
-      data.candidates[0].content &&
-      data.candidates[0].content.parts &&
-      data.candidates[0].content.parts[0] &&
-      data.candidates[0].content.parts[0].inlineData;
-
-    if (!inlineData || !inlineData.data) {
-      return new Response(JSON.stringify({ ok: false, fallback: true, reason: "empty_audio" }), {
-        status: 200,
-        headers: corsHeaders
-      });
-    }
-
-    var pcmBytes = base64ToBytes(inlineData.data);
-    var wavBytes = pcm16ToWav(pcmBytes, 24000);
-
-    return new Response(wavBytes, {
-      status: 200,
-      headers: {
-        "Content-Type": "audio/wav",
-        "Cache-Control": "no-store",
-        "Access-Control-Allow-Origin": "*",
-        "X-TTS-Engine": "gemini",
-        "X-TTS-Voice": voiceName
+        continue;
       }
-    });
-  } catch (err) {
-    return new Response(JSON.stringify({ ok: false, fallback: true, error: String(err && err.message ? err.message : err) }), {
-      status: 200,
-      headers: corsHeaders
-    });
+
+      var data = await res.json();
+      var inlineData =
+        data &&
+        data.candidates &&
+        data.candidates[0] &&
+        data.candidates[0].content &&
+        data.candidates[0].content.parts &&
+        data.candidates[0].content.parts[0] &&
+        data.candidates[0].content.parts[0].inlineData;
+
+      if (!inlineData || !inlineData.data) {
+        lastDetail = "empty_audio";
+        continue;
+      }
+
+      var pcmBytes = base64ToBytes(inlineData.data);
+      var wavBytes = pcm16ToWav(pcmBytes, 24000);
+
+      return new Response(wavBytes, {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/wav",
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": "*",
+          "X-TTS-Engine": "gemini",
+          "X-TTS-Model": model,
+          "X-TTS-Voice": voiceName
+        }
+      });
+    } catch (err) {
+      lastDetail = String(err && err.message ? err.message : err).slice(0, 140);
+    }
   }
+
+  return new Response(JSON.stringify({
+    ok: false,
+    fallback: true,
+    status: lastStatus,
+    detail: lastDetail
+  }), {
+    status: 200,
+    headers: corsHeaders
+  });
 }
 
 export async function onRequestOptions() {

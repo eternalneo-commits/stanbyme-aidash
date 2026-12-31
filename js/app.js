@@ -658,7 +658,14 @@
     }).then(function (res) {
       var ct = (res.headers.get("Content-Type") || "").toLowerCase();
       if (!res.ok || ct.indexOf("audio/") === -1) {
-        return false;
+        return res.json().then(function (info) {
+          if (info && info.status) {
+            showToast("Gemini 음성 전환 실패(" + info.status + ") · 기본 음성으로 재생합니다");
+          }
+          return false;
+        }).catch(function () {
+          return false;
+        });
       }
       return res.blob().then(function (blob) {
         if (sessionId !== ttsSession) return true;
