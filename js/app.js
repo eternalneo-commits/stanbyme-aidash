@@ -991,18 +991,34 @@
       showToast("저장된 Gemini API 키를 지웠어요.");
     });
 
-    el("btn-save-settings").addEventListener("click", function () {
+    function saveSettingsFromModal() {
+      var kwEl = el("setting-keyword");
+      var keyEl = el("setting-gemini-key");
+      if (kwEl) kwEl.blur();
+      if (keyEl) keyEl.blur();
       state.city = el("setting-city").value;
       state.intervalMin = parseInt(el("setting-interval").value, 10) || 15;
-      state.customKeyword = el("setting-keyword").value.trim();
-      state.geminiKey = el("setting-gemini-key").value.trim();
+      state.customKeyword = kwEl.value.trim();
+      state.geminiKey = keyEl.value.trim();
       if (state.customKeyword) state.topic = "custom";
       if (!state.geminiKey) setAiStatus("local");
       saveSettings();
       renderTopicTabs();
       closeModal("modal-settings");
       refreshAll(false);
-    });
+    }
+
+    el("btn-save-settings").addEventListener("click", saveSettingsFromModal);
+
+    var settingInputs = ["setting-keyword", "setting-gemini-key"];
+    for (var sIdx = 0; sIdx < settingInputs.length; sIdx++) {
+      el(settingInputs[sIdx]).addEventListener("keydown", function (e) {
+        if (e.keyCode === 13) {
+          e.preventDefault();
+          saveSettingsFromModal();
+        }
+      });
+    }
 
     el("btn-news-all").addEventListener("click", openNewsModal);
 
