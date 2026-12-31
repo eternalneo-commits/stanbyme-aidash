@@ -14,6 +14,7 @@
     topic: "top",
     customKeyword: "",
     geminiKey: "",
+    voice: "Leda",
     memo: "우산·텀블러 챙기기\n저녁 장보기: 두부, 애호박",
     events: {},
     calYear: new Date().getFullYear(),
@@ -57,6 +58,7 @@
       if (saved.topic) state.topic = saved.topic;
       if (typeof saved.customKeyword === "string") state.customKeyword = saved.customKeyword;
       if (typeof saved.geminiKey === "string") state.geminiKey = saved.geminiKey;
+      if (typeof saved.voice === "string" && saved.voice) state.voice = saved.voice;
       if (typeof saved.memo === "string") state.memo = saved.memo;
       if (saved.events && typeof saved.events === "object") state.events = saved.events;
       if (saved.learnKind && DATA.learning[saved.learnKind]) state.learnKind = saved.learnKind;
@@ -74,6 +76,7 @@
         topic: state.topic,
         customKeyword: state.customKeyword,
         geminiKey: state.geminiKey,
+        voice: state.voice,
         memo: state.memo,
         events: state.events,
         learnKind: state.learnKind
@@ -672,10 +675,11 @@
       });
   }
 
-  function tryGeminiCuteTts(text, lang, sessionId) {
+  function tryGeminiCuteTts(text, lang, sessionId, overrideVoice, statusEl) {
+    var voice = overrideVoice || state.voice || "Leda";
     var cleanText = String(text || "").replace(/[\r\n]+/g, " ").trim().slice(0, 420);
-    var cacheKey = (lang || "ko") + "|" + cleanText;
-    if (ttsCache[cacheKey]) {
+    var cacheKey = (lang || "ko") + "|" + voice + "|" + cleanText;
+    if (!statusEl && ttsCache[cacheKey]) {
       playGeminiBlob(ttsCache[cacheKey], sessionId);
       return Promise.resolve(true);
     }
@@ -685,32 +689,60 @@
       headers["X-Gemini-Key"] = state.geminiKey;
     }
 
+    if (statusEl) {
+      statusEl.className = "form-help";
+      statusEl.textContent = voice + " 음성을 생성하고 있습니다...";
+    }
+
     return fetch("/api/tts", {
       method: "POST",
       headers: headers,
       body: JSON.stringify({
         text: cleanText,
         lang: lang || "ko",
-        style: "cute"
+        style: "cute",
+        voice: voice
       })
     }).then(function (res) {
       var ct = (res.headers.get("Content-Type") || "").toLowerCase();
+      var engine = res.headers.get("X-TTS-Engine") || "";
+      var model = res.headers.get("X-TTS-Model") || "";
+      var usedVoice = res.headers.get("X-TTS-Voice") || voice;
+
       if (!res.ok || ct.indexOf("audio/") === -1) {
         return res.json().then(function (info) {
-          if (info && info.status) {
-            showToast("Gemini 음성 전환 실패(" + info.status + ") · 기본 음성으로 재생");
+          var msg = "Gemini 음성 실패";
+          if (info && info.status) msg += " (" + info.status + ")";
+          if (info && info.detail) msg += ": " + info.detail;
+          if (statusEl) {
+            statusEl.className = "form-help status-err";
+            statusEl.textContent = "⚠️ " + msg;
+          } else if (info && info.status) {
+            showToast(msg);
           }
           return false;
         }).catch(function () {
+          if (statusEl) {
+            statusEl.className = "form-help status-err";
+            statusEl.textContent = "⚠️ Gemini 음성 응답을 읽지 못했습니다.";
+          }
           return false;
         });
       }
       return res.blob().then(function (blob) {
         ttsCache[cacheKey] = blob;
+        if (statusEl) {
+          statusEl.className = "form-help status-ok";
+          statusEl.textContent = "✅ 재생 중: " + (model || engine || "Gemini") + " · " + usedVoice;
+        }
         playGeminiBlob(blob, sessionId);
         return true;
       });
     }).catch(function () {
+      if (statusEl) {
+        statusEl.className = "form-help status-err";
+        statusEl.textContent = "⚠️ 네트워크 오류로 음성을 불러오지 못했습니다.";
+      }
       return false;
     });
   }
@@ -1008,7 +1040,37 @@
       el("setting-interval").value = String(state.intervalMin);
       el("setting-keyword").value = state.customKeyword;
       el("setting-gemini-key").value = state.geminiKey;
+      el("setting-voice").value = state.voice || "Leda";
+      var st = el("voice-test-status");
+      if (st) {
+        st.className = "form-help";
+        st.textContent = "원하는 음성을 고른 뒤 [미리듣기]를 눌러 실제 AI 음성과 응답 상태를 바로 확인해 보세요.";
+      }
       openModal("modal-settings");
+    });
+
+    el("btn-test-voice").addEventListener("click", function () {
+      stopSpeaking();
+      ensureAudioContext();
+      var chosen = el("setting-voice").value || "Leda";
+      var keyInput = el("setting-gemini-key").value.trim();
+      if (keyInput) {
+        state.geminiKey = keyInput;
+      }
+      state.voice = chosen;
+      saveSettings();
+
+      var statusEl = el("voice-test-status");
+      var sessionId = ttsSession;
+      var sample = "안녕하세요! 오늘도 기분 좋은 하루 보내세요.";
+
+      tryGeminiCuteTts(sample, "ko", sessionId, chosen, statusEl).then(function (played) {
+        if (!played && sessionId === ttsSession) {
+          ttsLang = "ko";
+          ttsQueue = [sample];
+          playNextTtsChunk(sessionId);
+        }
+      });
     });
 
     el("btn-clear-key").addEventListener("click", function () {
@@ -1028,6 +1090,7 @@
       state.intervalMin = parseInt(el("setting-interval").value, 10) || 15;
       state.customKeyword = kwEl.value.trim();
       state.geminiKey = keyEl.value.trim();
+      state.voice = el("setting-voice").value || "Leda";
       if (state.customKeyword) state.topic = "custom";
       if (!state.geminiKey) setAiStatus("local");
       saveSettings();

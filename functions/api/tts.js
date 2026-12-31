@@ -188,9 +188,21 @@ export async function onRequestPost(context) {
     });
   }
 
+var ALLOWED_VOICE_NAMES = {
+  "Leda": "Leda",
+  "Zephyr": "Zephyr",
+  "Aoede": "Aoede",
+  "Kore": "Kore",
+  "Puck": "Puck",
+  "Sulafat": "Sulafat",
+  "Callirrhoe": "Callirrhoe",
+  "Autonoe": "Autonoe"
+};
+
   var text = (body && body.text) ? String(body.text).replace(/\s+/g, " ").trim().slice(0, 420) : "";
   var style = (body && body.style) ? String(body.style).trim() : "cute";
-  var voiceName = ALLOWED_VOICES[style] || "Leda";
+  var reqVoice = (body && body.voice) ? String(body.voice).trim() : "";
+  var voiceName = ALLOWED_VOICE_NAMES[reqVoice] || ALLOWED_VOICES[style] || "Leda";
 
   if (!text) {
     return new Response(JSON.stringify({ ok: false, error: "Missing text" }), {
@@ -204,7 +216,6 @@ export async function onRequestPost(context) {
     styleText = "warm, calm, clear friendly female voice, natural pace";
   }
 
-  // Fast low-latency Gemini 3.8 Flash-Lite TTS first, then 3.8 Flash TTS
   var models = [
     "gemini-3.8-flash-lite-tts",
     "gemini-3.8-flash-tts"
@@ -220,92 +231,100 @@ export async function onRequestPost(context) {
       ":generateContent?key=" +
       encodeURIComponent(apiKey);
 
-    try {
-      var res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify({
-          contents: [{
-            parts: [{
-              text: text,
-              speechMetadata: {
-                style: styleText
-              }
-            }]
-          }],
-          generationConfig: {
-            responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: {
-                  voiceName: voiceName
-                }
-              }
+    var attempts = [
+      {
+        contents: [{ parts: [{ text: text, speech_metadata: { style: styleText } }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: voiceName }
             }
           }
-        })
-      });
-
-      if (!res.ok) {
-        lastStatus = res.status;
-        try {
-          var errJson = await res.json();
-          lastDetail = (errJson && errJson.error && errJson.error.message)
-            ? String(errJson.error.message).slice(0, 140)
-            : ("HTTP " + res.status);
-        } catch (e) {
-          lastDetail = "HTTP " + res.status;
         }
-        continue;
-      }
-
-      var data = await res.json();
-      var inlineData =
-        data &&
-        data.candidates &&
-        data.candidates[0] &&
-        data.candidates[0].content &&
-        data.candidates[0].content.parts &&
-        data.candidates[0].content.parts[0] &&
-        data.candidates[0].content.parts[0].inlineData;
-
-      if (!inlineData || !inlineData.data) {
-        lastDetail = "empty_audio";
-        continue;
-      }
-
-      var audioBytes = base64ToBytes(inlineData.data);
-      // Gemini 3.8 unary generateContent returns a complete RIFF WAV;
-      // only wrap with WAV header if upstream returned raw headerless PCM.
-      var isAlreadyWav =
-        audioBytes.length >= 12 &&
-        audioBytes[0] === 0x52 && // R
-        audioBytes[1] === 0x49 && // I
-        audioBytes[2] === 0x46 && // F
-        audioBytes[3] === 0x46 && // F
-        audioBytes[8] === 0x57 && // W
-        audioBytes[9] === 0x41 && // A
-        audioBytes[10] === 0x56 && // V
-        audioBytes[11] === 0x45;   // E
-
-      var finalBytes = isAlreadyWav ? audioBytes : pcm16ToWav(audioBytes, 24000);
-
-      return new Response(finalBytes, {
-        status: 200,
-        headers: {
-          "Content-Type": "audio/wav",
-          "Cache-Control": "no-store",
-          "Access-Control-Allow-Origin": "*",
-          "X-TTS-Engine": "gemini",
-          "X-TTS-Model": model,
-          "X-TTS-Voice": voiceName
+      },
+      {
+        contents: [{ parts: [{ text: text }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: voiceName }
+            }
+          }
         }
-      });
-    } catch (err) {
-      lastDetail = String(err && err.message ? err.message : err).slice(0, 140);
+      }
+    ];
+
+    for (var a = 0; a < attempts.length; a++) {
+      try {
+        var res = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey
+          },
+          body: JSON.stringify(attempts[a])
+        });
+
+        if (!res.ok) {
+          lastStatus = res.status;
+          try {
+            var errJson = await res.json();
+            lastDetail = (errJson && errJson.error && errJson.error.message)
+              ? String(errJson.error.message).slice(0, 140)
+              : ("HTTP " + res.status);
+          } catch (e) {
+            lastDetail = "HTTP " + res.status;
+          }
+          // Only retry without speech_metadata on 400
+          if (res.status === 400 && a === 0) continue;
+          break;
+        }
+
+        var data = await res.json();
+        var inlineData =
+          data &&
+          data.candidates &&
+          data.candidates[0] &&
+          data.candidates[0].content &&
+          data.candidates[0].content.parts &&
+          data.candidates[0].content.parts[0] &&
+          data.candidates[0].content.parts[0].inlineData;
+
+        if (!inlineData || !inlineData.data) {
+          lastDetail = "empty_audio";
+          break;
+        }
+
+        var audioBytes = base64ToBytes(inlineData.data);
+        var isAlreadyWav =
+          audioBytes.length >= 12 &&
+          audioBytes[0] === 0x52 &&
+          audioBytes[1] === 0x49 &&
+          audioBytes[2] === 0x46 &&
+          audioBytes[3] === 0x46 &&
+          audioBytes[8] === 0x57 &&
+          audioBytes[9] === 0x41 &&
+          audioBytes[10] === 0x56 &&
+          audioBytes[11] === 0x45;
+
+        var finalBytes = isAlreadyWav ? audioBytes : pcm16ToWav(audioBytes, 24000);
+
+        return new Response(finalBytes, {
+          status: 200,
+          headers: {
+            "Content-Type": "audio/wav",
+            "Cache-Control": "no-store",
+            "Access-Control-Allow-Origin": "*",
+            "X-TTS-Engine": "gemini",
+            "X-TTS-Model": model,
+            "X-TTS-Voice": voiceName
+          }
+        });
+      } catch (err) {
+        lastDetail = String(err && err.message ? err.message : err).slice(0, 140);
+      }
     }
   }
 
