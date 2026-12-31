@@ -15,6 +15,10 @@
     customKeyword: "",
     geminiKey: "",
     memo: "우산·텀블러 챙기기\n저녁 장보기: 두부, 애호박",
+    events: {},
+    calYear: new Date().getFullYear(),
+    calMonth: new Date().getMonth(),
+    selectedDateKey: "",
     learnKind: "english",
     learnIndex: 0,
     learnMasked: false,
@@ -32,6 +36,8 @@
 
   // Audio TTS Player state (replaces broken webOS speechSynthesis)
   var ttsAudio = null;
+  var ttsAudioCtx = null;
+  var ttsSourceNode = null;
   var ttsQueue = [];
   var ttsLang = "ko";
   var ttsSession = 0;
@@ -48,11 +54,11 @@
       if (saved.theme === "light" || saved.theme === "dark") state.theme = saved.theme;
       if (saved.city && DATA.cities[saved.city]) state.city = saved.city;
       if (saved.intervalMin) state.intervalMin = parseInt(saved.intervalMin, 10) || 15;
-      if (saved.tone) state.tone = saved.tone;
       if (saved.topic) state.topic = saved.topic;
       if (typeof saved.customKeyword === "string") state.customKeyword = saved.customKeyword;
       if (typeof saved.geminiKey === "string") state.geminiKey = saved.geminiKey;
       if (typeof saved.memo === "string") state.memo = saved.memo;
+      if (saved.events && typeof saved.events === "object") state.events = saved.events;
       if (saved.learnKind && DATA.learning[saved.learnKind]) state.learnKind = saved.learnKind;
     } catch (e) {
       // ignore storage error
@@ -65,11 +71,11 @@
         theme: state.theme,
         city: state.city,
         intervalMin: state.intervalMin,
-        tone: state.tone,
         topic: state.topic,
         customKeyword: state.customKeyword,
         geminiKey: state.geminiKey,
         memo: state.memo,
+        events: state.events,
         learnKind: state.learnKind
       }));
     } catch (e) {
@@ -485,6 +491,14 @@
   function stopSpeaking() {
     ttsSession += 1;
     ttsQueue = [];
+    if (ttsSourceNode) {
+      try {
+        ttsSourceNode.onended = null;
+        ttsSourceNode.stop();
+        ttsSourceNode.disconnect();
+      } catch (e) {}
+      ttsSourceNode = null;
+    }
     if (ttsAudio) {
       try {
         ttsAudio.pause();
@@ -495,6 +509,18 @@
     if (window.speechSynthesis) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
+  }
+
+  function ensureAudioContext() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!ttsAudioCtx) {
+      ttsAudioCtx = new AC();
+    }
+    if (ttsAudioCtx.state === "suspended" && typeof ttsAudioCtx.resume === "function") {
+      try { ttsAudioCtx.resume(); } catch (e) {}
+    }
+    return ttsAudioCtx;
   }
 
   function splitTextForTts(text) {
@@ -538,21 +564,15 @@
   }
 
   function applyVoiceTuning(audio, isNativeCuteVoice) {
-    // Keep Gemini's native cute female voice untouched; apply a gentle
-    // bright/cute pitch lift to zero-key MP3 fallback for StanbyME.
     var pitchPreserve = isNativeCuteVoice ? true : false;
     try { audio.preservesPitch = pitchPreserve; } catch (e) {}
     try { audio.webkitPreservesPitch = pitchPreserve; } catch (e) {}
     try { audio.mozPreservesPitch = pitchPreserve; } catch (e) {}
-    audio.playbackRate = isNativeCuteVoice ? 1.0 : (ttsLang.indexOf("en") === 0 ? 1.08 : 1.11);
+    audio.playbackRate = isNativeCuteVoice ? 1.08 : (ttsLang.indexOf("en") === 0 ? 1.14 : 1.22);
   }
 
-  function playNextTtsChunk(sessionId) {
-    if (sessionId !== ttsSession || !ttsQueue.length) return;
-    var chunk = ttsQueue.shift();
-    var audioUrl = "/api/tts?lang=" + encodeURIComponent(ttsLang) + "&text=" + encodeURIComponent(chunk);
+  function playHtmlAudioFallback(audioUrl, sessionId) {
     var audio = ensureTtsAudio();
-
     revokeTtsObjectUrl();
     audio.src = audioUrl;
     applyVoiceTuning(audio, false);
@@ -562,23 +582,63 @@
       }
     };
     audio.onerror = function () {
-      if (sessionId === ttsSession) {
-        if (ttsQueue.length) {
-          playNextTtsChunk(sessionId);
-        } else {
-          showToast("음성을 불러오지 못했어요.");
-        }
+      if (sessionId === ttsSession && ttsQueue.length) {
+        playNextTtsChunk(sessionId);
       }
     };
-
     var playPromise = audio.play();
     if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(function () {
+      playPromise.catch(function () {});
+    }
+  }
+
+  function playNextTtsChunk(sessionId) {
+    if (sessionId !== ttsSession || !ttsQueue.length) return;
+    var chunk = ttsQueue.shift();
+    var audioUrl = "/api/tts?lang=" + encodeURIComponent(ttsLang) + "&text=" + encodeURIComponent(chunk);
+    var ctx = ensureAudioContext();
+
+    if (!ctx || typeof ctx.decodeAudioData !== "function") {
+      playHtmlAudioFallback(audioUrl, sessionId);
+      return;
+    }
+
+    fetch(audioUrl)
+      .then(function (res) {
+        if (!res.ok) throw new Error("TTS HTTP " + res.status);
+        return res.arrayBuffer();
+      })
+      .then(function (buf) {
+        if (sessionId !== ttsSession) return;
+        ctx.decodeAudioData(buf, function (decoded) {
+          if (sessionId !== ttsSession) return;
+          var src = ctx.createBufferSource();
+          src.buffer = decoded;
+          // Slightly faster & naturally brighter pitch shift (works on webOS 6.0)
+          src.playbackRate.value = ttsLang.indexOf("en") === 0 ? 1.12 : 1.18;
+          if (src.detune) {
+            src.detune.value = 140;
+          }
+          src.connect(ctx.destination);
+          ttsSourceNode = src;
+          src.onended = function () {
+            if (ttsSourceNode === src) ttsSourceNode = null;
+            if (sessionId === ttsSession) {
+              playNextTtsChunk(sessionId);
+            }
+          };
+          src.start(0);
+        }, function () {
+          if (sessionId === ttsSession) {
+            playHtmlAudioFallback(audioUrl, sessionId);
+          }
+        });
+      })
+      .catch(function () {
         if (sessionId === ttsSession) {
-          showToast("화면 터치 후 다시 읽어주기를 눌러주세요.");
+          playHtmlAudioFallback(audioUrl, sessionId);
         }
       });
-    }
   }
 
   function tryGeminiCuteTts(text, lang, sessionId) {
@@ -618,11 +678,7 @@
         };
         var p = audio.play();
         if (p && typeof p.catch === "function") {
-          p.catch(function () {
-            if (sessionId === ttsSession) {
-              showToast("화면 터치 후 다시 읽어주기를 눌러주세요.");
-            }
-          });
+          p.catch(function () {});
         }
         return true;
       });
@@ -638,10 +694,10 @@
     ttsLang = lang || "ko";
     ttsQueue = chunks;
     var sessionId = ttsSession;
-    showToast("밝은 여성 음성으로 읽어드리고 있어요...");
 
-    // Try Gemini cute female voice ('Leda') first if server/client key is set;
-    // otherwise play the tuned bright MP3 fallback immediately.
+    // Unlock AudioContext synchronously on user tap
+    ensureAudioContext();
+
     if (state.geminiKey || state.aiMode === "gemini") {
       tryGeminiCuteTts(text, ttsLang, sessionId).then(function (played) {
         if (!played && sessionId === ttsSession) {
@@ -684,13 +740,83 @@
     }
   }
 
-  function renderTonePills() {
-    var pills = document.querySelectorAll(".tone-pill");
-    for (var i = 0; i < pills.length; i++) {
-      var active = pills[i].getAttribute("data-tone") === state.tone;
-      if (active) pills[i].classList.add("active");
-      else pills[i].classList.remove("active");
+  function openCityModal() {
+    var grid = el("city-grid");
+    grid.innerHTML = "";
+    for (var i = 0; i < CITY_ORDER.length; i++) {
+      (function (city) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "city-option" + (city === state.city ? " active" : "");
+        btn.textContent = city;
+        btn.addEventListener("click", function () {
+          state.city = city;
+          saveSettings();
+          closeModal("modal-city");
+          fetchWeather();
+        });
+        grid.appendChild(btn);
+      })(CITY_ORDER[i]);
     }
+    openModal("modal-city");
+  }
+
+  function makeDateKey(y, m, d) {
+    return y + "-" + pad2(m + 1) + "-" + pad2(d);
+  }
+
+  function renderCalendar() {
+    var y = state.calYear;
+    var m = state.calMonth;
+    el("cal-title").textContent = y + "년 " + (m + 1) + "월";
+
+    var firstDay = new Date(y, m, 1).getDay();
+    var daysInMonth = new Date(y, m + 1, 0).getDate();
+    var today = new Date();
+    var todayKey = makeDateKey(today.getFullYear(), today.getMonth(), today.getDate());
+
+    var grid = el("cal-grid");
+    grid.innerHTML = "";
+
+    for (var e = 0; e < firstDay; e++) {
+      var empty = document.createElement("div");
+      empty.className = "cal-cell is-empty";
+      grid.appendChild(empty);
+    }
+
+    for (var d = 1; d <= daysInMonth; d++) {
+      (function (day) {
+        var key = makeDateKey(y, m, day);
+        var dow = (firstDay + day - 1) % 7;
+        var btn = document.createElement("button");
+        btn.type = "button";
+        var cls = "cal-cell";
+        if (dow === 0) cls += " is-sun";
+        else if (dow === 6) cls += " is-sat";
+        if (key === todayKey) cls += " is-today";
+        btn.className = cls;
+        btn.textContent = String(day);
+
+        if (state.events && state.events[key]) {
+          var dot = document.createElement("span");
+          dot.className = "cal-dot";
+          btn.appendChild(dot);
+          btn.title = state.events[key];
+        }
+
+        btn.addEventListener("click", function () {
+          openEventModal(key, y, m, day);
+        });
+        grid.appendChild(btn);
+      })(d);
+    }
+  }
+
+  function openEventModal(key, y, m, day) {
+    state.selectedDateKey = key;
+    el("event-modal-title").textContent = y + "년 " + (m + 1) + "월 " + day + "일";
+    el("event-input").value = (state.events && state.events[key]) ? state.events[key] : "";
+    openModal("modal-event");
   }
 
   function openModal(id) {
@@ -706,7 +832,7 @@
 
   function closeTopOverlay() {
     // Unwind in strict top-to-bottom order so Back(461) works smoothly!
-    var modals = ["modal-article", "modal-result", "modal-news", "modal-memo", "modal-settings"];
+    var modals = ["modal-article", "modal-result", "modal-news", "modal-event", "modal-city", "modal-memo", "modal-settings"];
     for (var i = 0; i < modals.length; i++) {
       if (!el(modals[i]).classList.contains("hidden")) {
         closeModal(modals[i]);
@@ -834,13 +960,7 @@
 
     el("btn-exit").addEventListener("click", requestExit);
 
-    el("btn-cycle-city").addEventListener("click", function () {
-      var idx = CITY_ORDER.indexOf(state.city);
-      state.city = CITY_ORDER[(idx + 1) % CITY_ORDER.length];
-      saveSettings();
-      fetchWeather();
-      showToast("지역이 '" + state.city + "'(으)로 변경되었어요.");
-    });
+    el("btn-cycle-city").addEventListener("click", openCityModal);
 
     el("btn-edit-memo").addEventListener("click", function () {
       el("memo-input").value = state.memo;
@@ -911,16 +1031,51 @@
       });
     }
 
-    var toneBtns = document.querySelectorAll(".tone-pill");
-    for (var j = 0; j < toneBtns.length; j++) {
-      toneBtns[j].addEventListener("click", function () {
-        state.tone = this.getAttribute("data-tone");
+    el("btn-cal-prev").addEventListener("click", function () {
+      state.calMonth -= 1;
+      if (state.calMonth < 0) {
+        state.calMonth = 11;
+        state.calYear -= 1;
+      }
+      renderCalendar();
+    });
+
+    el("btn-cal-next").addEventListener("click", function () {
+      state.calMonth += 1;
+      if (state.calMonth > 11) {
+        state.calMonth = 0;
+        state.calYear += 1;
+      }
+      renderCalendar();
+    });
+
+    el("btn-cal-today").addEventListener("click", function () {
+      var now = new Date();
+      state.calYear = now.getFullYear();
+      state.calMonth = now.getMonth();
+      renderCalendar();
+    });
+
+    el("btn-save-event").addEventListener("click", function () {
+      var key = state.selectedDateKey;
+      if (!key) return;
+      var text = el("event-input").value.trim();
+      if (text) state.events[key] = text;
+      else delete state.events[key];
+      saveSettings();
+      renderCalendar();
+      closeModal("modal-event");
+    });
+
+    el("btn-delete-event").addEventListener("click", function () {
+      var key = state.selectedDateKey;
+      if (key && state.events[key]) {
+        delete state.events[key];
         saveSettings();
-        renderTonePills();
-        if (state.weather) renderWeather(state.weather);
-        showToast("AI 말투가 변경되었어요.");
-      });
-    }
+        renderCalendar();
+      }
+      closeModal("modal-event");
+    });
 
     var learnTabs = el("learning-tabs").querySelectorAll(".seg-tab");
     for (var k = 0; k < learnTabs.length; k++) {
@@ -1002,7 +1157,7 @@
     loadSettings();
     applyTheme();
     el("memo-display").textContent = state.memo;
-    renderTonePills();
+    renderCalendar();
     renderTopicTabs();
     renderPromptGrid();
     state.learnMasked = state.learnKind === "quiz";

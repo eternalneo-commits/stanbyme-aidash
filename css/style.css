@@ -349,47 +349,27 @@ button {
 .pm-bad { color: #fbbf24; }
 .pm-very-bad { color: #fb7185; }
 
-/* Memo Widget */
+/* Memo Widget (확대 + 큰 글씨) */
 .widget-memo {
   flex: 1 1 auto;
-  min-height: 108px;
+  min-height: 150px;
   display: flex;
   flex-direction: column;
+  padding: 20px;
 }
 
 .memo-text {
-  font-size: 15px;
+  font-size: 18px;
+  font-weight: 600;
   color: var(--text);
-  line-height: 1.55;
+  line-height: 1.62;
   white-space: pre-wrap;
-  overflow: hidden;
+  overflow-y: auto;
   user-select: text;
+  flex: 1 1 auto;
 }
 
-/* Tone Widget */
-.tone-pills {
-  display: flex;
-  gap: 6px;
-}
-
-.tone-pill {
-  flex: 1 1 0;
-  padding: 9px 4px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-muted);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-}
-
-.tone-pill.active {
-  background: var(--accent-bg);
-  color: var(--cyan);
-  border-color: rgba(56, 189, 248, 0.45);
-}
-
-/* Main 4-Card Bento Grid */
+/* Main Dashboard Grid */
 .main-board {
   flex: 1 1 auto;
   min-width: 0;
@@ -398,6 +378,14 @@ button {
   grid-template-columns: 1.08fr 1fr;
   grid-template-rows: 1fr 1fr;
   gap: 18px;
+}
+
+.slot-brief-cal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
 }
 
 .card {
@@ -473,54 +461,206 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Card 1: Briefing */
-.briefing-text {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.48;
-  letter-spacing: -0.02em;
-  color: var(--text);
-  margin-bottom: 14px;
+/* Card 1a: Compact Briefing */
+.card-briefing {
+  flex: 0 0 auto;
+  padding: 14px 20px;
 }
 
-.briefing-chips {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+.card-briefing .card-header {
+  margin-bottom: 6px;
+}
+
+.card-briefing .card-title {
+  font-size: 18px;
+}
+
+.briefing-text {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.44;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.briefing-outfit-row {
+  display: flex;
+  align-items: center;
   gap: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 12px;
+  min-width: 0;
+}
+
+.outfit-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cyan);
   flex: 0 0 auto;
 }
 
-.info-chip {
-  min-width: 0;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 11px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.info-chip:first-child {
-  grid-column: 1 / -1;
-}
-
-.chip-k {
-  font-size: 12px;
-  color: var(--text-soft);
-  font-weight: 600;
-}
-
-.chip-v {
-  font-size: 15px;
+.outfit-val {
+  font-size: 14px;
   font-weight: 700;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Card 1b: Monthly Calendar */
+.card-calendar {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 18px 14px;
+}
+
+.cal-header {
+  margin-bottom: 8px;
+}
+
+.card-calendar .card-title {
+  font-size: 18px;
+}
+
+.cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cal-nav-btn {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.cal-nav-btn:hover,
+.cal-nav-btn:active {
+  background: var(--surface-hover);
+}
+
+.cal-today-btn {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cyan);
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-soft);
+  margin-bottom: 4px;
+  flex: 0 0 auto;
+}
+
+.cal-weekdays .sun { color: var(--rose); }
+.cal-weekdays .sat { color: var(--cyan); }
+
+.cal-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 3px;
+}
+
+.cal-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-cell:hover,
+.cal-cell:active {
+  background: var(--surface-hover);
+}
+
+.cal-cell.is-sun { color: var(--rose); }
+.cal-cell.is-sat { color: var(--cyan); }
+.cal-cell.is-empty {
+  pointer-events: none;
+  opacity: 0;
+}
+
+.cal-cell.is-today {
+  background: var(--cyan);
+  color: #06131f !important;
+  font-weight: 800;
+}
+
+html[data-theme="light"] .cal-cell.is-today {
+  color: #ffffff !important;
+}
+
+.cal-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--amber);
+  position: absolute;
+  bottom: 3px;
+}
+
+.cal-cell.is-today .cal-dot {
+  background: #06131f;
+}
+
+/* City Selector Modal */
+.modal-city {
+  max-width: 480px;
+}
+
+.city-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.city-option {
+  padding: 16px 8px;
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+  text-align: center;
+}
+
+.city-option:hover,
+.city-option:active {
+  background: var(--surface-hover);
+}
+
+.city-option.active {
+  background: var(--cyan);
+  color: #06131f;
+  border-color: transparent;
+}
+
+html[data-theme="light"] .city-option.active {
+  color: #ffffff;
 }
 
 /* Card 2: News 3-Line Digest */

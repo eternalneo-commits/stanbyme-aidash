@@ -93,7 +93,7 @@
           </div>
         </section>
 
-        <!-- 가족 메모 위젯 -->
+        <!-- 가족 메모 위젯 (넓은 영역 + 큰 글씨) -->
         <section class="widget widget-memo">
           <div class="widget-head">
             <span class="widget-label">오늘의 메모</span>
@@ -101,44 +101,50 @@
           </div>
           <div id="memo-display" class="memo-text">우산·텀블러 챙기기&#10;저녁 장보기: 두부, 애호박</div>
         </section>
-
-        <!-- 브리핑 말투 / 보기 모드 -->
-        <section class="widget widget-tone">
-          <div class="widget-head">
-            <span class="widget-label">AI 말투</span>
-          </div>
-          <div class="tone-pills">
-            <button class="tone-pill active" data-tone="warm" type="button">다정하게</button>
-            <button class="tone-pill" data-tone="concise" type="button">간결하게</button>
-            <button class="tone-pill" data-tone="kids" type="button">아이 눈높이</button>
-          </div>
-        </section>
       </aside>
 
-      <!-- 메인 4카드 대시보드 -->
+      <!-- 메인 대시보드 -->
       <main class="main-board">
-        <!-- 카드 1: 아침/시간대 브리핑 카드 -->
-        <article class="card card-briefing" id="card-briefing">
-          <div class="card-header">
-            <div class="card-title-wrap">
-              <span class="card-accent accent-cyan"></span>
-              <h2 id="briefing-title" class="card-title">아침 브리핑</h2>
+        <!-- 좌상단: 컴팩트 아침 브리핑 + 이달의 캘린더 -->
+        <div class="slot-brief-cal">
+          <article class="card card-briefing" id="card-briefing">
+            <div class="card-header">
+              <div class="card-title-wrap">
+                <span class="card-accent accent-cyan"></span>
+                <h2 id="briefing-title" class="card-title">아침 브리핑</h2>
+              </div>
+              <div class="card-meta">
+                <span id="briefing-source" class="meta-tag">실시간 기상</span>
+                <span id="briefing-time" class="meta-time">--:--</span>
+              </div>
             </div>
-            <div class="card-meta">
-              <span id="briefing-source" class="meta-tag">실시간 기상</span>
-              <span id="briefing-time" class="meta-time">--:--</span>
+            <p id="briefing-summary" class="briefing-text">
+              날씨와 미세먼지 정보를 모아 오늘의 브리핑을 정리하고 있어요.
+            </p>
+            <div class="briefing-outfit-row">
+              <span class="outfit-label">옷차림</span>
+              <strong id="chip-outfit" class="outfit-val">확인 중...</strong>
             </div>
-          </div>
-          <p id="briefing-summary" class="briefing-text">
-            날씨와 미세먼지 정보를 모아 오늘의 브리핑을 정리하고 있어요.
-          </p>
-          <div class="briefing-chips">
-            <div class="info-chip">
-              <span class="chip-k">추천 옷차림</span>
-              <strong id="chip-outfit" class="chip-v">확인 중...</strong>
+          </article>
+
+          <article class="card card-calendar" id="card-calendar">
+            <div class="card-header cal-header">
+              <div class="card-title-wrap">
+                <span class="card-accent accent-cyan"></span>
+                <h2 id="cal-title" class="card-title">2026년 12월</h2>
+              </div>
+              <div class="cal-nav">
+                <button id="btn-cal-prev" class="cal-nav-btn" type="button" aria-label="이전 달">‹</button>
+                <button id="btn-cal-today" class="cal-nav-btn cal-today-btn" type="button">오늘</button>
+                <button id="btn-cal-next" class="cal-nav-btn" type="button" aria-label="다음 달">›</button>
+              </div>
             </div>
-          </div>
-        </article>
+            <div class="cal-weekdays">
+              <span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span>
+            </div>
+            <div id="cal-grid" class="cal-grid"></div>
+          </article>
+        </div>
 
         <!-- 카드 2: 오늘의 뉴스 3줄 요약 -->
         <article class="card card-news" id="card-news">
@@ -333,6 +339,35 @@
           <h3 id="article-title" class="reader-title">기사를 불러오는 중...</h3>
         </div>
         <div id="article-body" class="reader-body">본문을 불러오고 있습니다...</div>
+      </div>
+    </div>
+
+    <!-- 지역 선택 모달 -->
+    <div id="modal-city" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-panel modal-city">
+        <div class="modal-head">
+          <h3 class="modal-title">지역 선택</h3>
+          <button class="modal-close" data-close="modal-city" type="button" aria-label="닫기">✕</button>
+        </div>
+        <div id="city-grid" class="city-grid"></div>
+      </div>
+    </div>
+
+    <!-- 캘린더 일정 메모 모달 -->
+    <div id="modal-event" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-panel">
+        <div class="modal-head">
+          <div>
+            <div class="modal-badge">캘린더 일정</div>
+            <h3 id="event-modal-title" class="modal-title">2026년 12월 31일</h3>
+          </div>
+          <button class="modal-close" data-close="modal-event" type="button" aria-label="닫기">✕</button>
+        </div>
+        <textarea id="event-input" class="form-textarea" rows="3" placeholder="예: 병원 예약 오후 3시&#10;가족 외식"></textarea>
+        <div class="modal-foot">
+          <button id="btn-delete-event" class="soft-btn" type="button">일정 삭제</button>
+          <button id="btn-save-event" class="soft-btn soft-btn-primary" type="button">저장</button>
+        </div>
       </div>
     </div>
 
