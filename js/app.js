@@ -1341,7 +1341,17 @@
     el("btn-learn-speak").addEventListener("click", function () {
       var deck = DATA.learning[state.learnKind] || DATA.learning.english;
       var card = deck[state.learnIndex];
-      speakText(card.speak || card.title, state.learnKind === "english" ? "en-US" : "ko");
+      if (state.learnKind === "english") {
+        speakText(card.speak || card.title, "en-US");
+        return;
+      }
+      if (state.learnMasked) {
+        speakText(card.title, "ko");
+        return;
+      }
+      var cleanTitle = String(card.title || "").replace(/\([^)]*[\u4e00-\u9fff]+[^)]*\)/g, "").trim();
+      var fullText = [cleanTitle, card.meaning || "", card.example || ""].join(" ").replace(/\s+/g, " ").trim();
+      speakText(fullText, "ko");
     });
 
     el("btn-learn-next").addEventListener("click", function () {
