@@ -14,6 +14,7 @@
     topic: "top",
     customKeyword: "",
     geminiKey: "",
+    aiModePref: "smart",
     voice: "Leda",
     memo: "우산·텀블러 챙기기\n저녁 장보기: 두부, 애호박",
     events: {},
@@ -34,6 +35,10 @@
     nextRefreshAt: Date.now() + 15 * 60 * 1000,
     refreshing: false
   };
+
+  function isGeminiActive() {
+    return state.aiModePref === "gemini" && Boolean(state.geminiKey);
+  }
 
   // Audio TTS Player state (replaces broken webOS speechSynthesis)
   var ttsAudio = null;
@@ -58,6 +63,11 @@
       if (saved.topic) state.topic = saved.topic;
       if (typeof saved.customKeyword === "string") state.customKeyword = saved.customKeyword;
       if (typeof saved.geminiKey === "string") state.geminiKey = saved.geminiKey;
+      if (saved.aiModePref === "smart" || saved.aiModePref === "gemini") {
+        state.aiModePref = saved.aiModePref;
+      } else if (state.geminiKey) {
+        state.aiModePref = "gemini";
+      }
       if (typeof saved.voice === "string" && saved.voice) state.voice = saved.voice;
       if (typeof saved.memo === "string") state.memo = saved.memo;
       if (saved.events && typeof saved.events === "object") state.events = saved.events;
@@ -76,6 +86,7 @@
         topic: state.topic,
         customKeyword: state.customKeyword,
         geminiKey: state.geminiKey,
+        aiModePref: state.aiModePref,
         voice: state.voice,
         memo: state.memo,
         events: state.events,
@@ -749,9 +760,9 @@
           if (sessionId !== ttsSession) return;
           var src = ctx.createBufferSource();
           src.buffer = decoded;
-          src.playbackRate.value = ttsLang.indexOf("en") === 0 ? 1.12 : 1.18;
+          src.playbackRate.value = ttsLang.indexOf("en") === 0 ? 1.02 : 1.06;
           if (src.detune) {
-            src.detune.value = 140;
+            src.detune.value = 0;
           }
           src.connect(ctx.destination);
           ttsSourceNode = src;
@@ -860,8 +871,8 @@
     // Unlock AudioContext synchronously on user tap
     ensureAudioContext();
 
-    if (state.geminiKey || state.aiMode === "gemini") {
-      // Do NOT silently fall back to the low Google Translate MP3 when user configured Gemini!
+    if (isGeminiActive()) {
+      // Do NOT silently fall back to the free voice when user explicitly selected Gemini mode
       tryGeminiCuteTts(text, ttsLang, sessionId);
     } else {
       playNextTtsChunk(sessionId);
@@ -1138,12 +1149,13 @@
       el("setting-city").value = state.city;
       el("setting-interval").value = String(state.intervalMin);
       el("setting-keyword").value = state.customKeyword;
+      el("setting-mode").value = state.aiModePref || "smart";
       el("setting-gemini-key").value = state.geminiKey;
       el("setting-voice").value = state.voice || "Leda";
       var st = el("voice-test-status");
       if (st) {
         st.className = "form-help";
-        st.textContent = "원하는 음성을 고른 뒤 [미리듣기]를 눌러 실제 AI 음성과 응답 상태를 바로 확인해 보세요.";
+        st.textContent = "스마트 요약 모드는 서연(한국어)/조안나(영어) 무료 여성 음성으로, Gemini 모드는 선택한 AI 음성으로 재생됩니다.";
       }
       openModal("modal-settings");
     });
@@ -1152,10 +1164,12 @@
       stopSpeaking();
       ensureAudioContext();
       var chosen = el("setting-voice").value || "Leda";
+      var chosenMode = el("setting-mode").value || "smart";
       var keyInput = el("setting-gemini-key").value.trim();
       if (keyInput) {
         state.geminiKey = keyInput;
       }
+      state.aiModePref = chosenMode;
       state.voice = chosen;
       saveSettings();
 
@@ -1163,23 +1177,25 @@
       var sessionId = ttsSession;
       var sample = "안녕하세요! 오늘도 기분 좋은 하루 보내세요.";
 
-      if (state.geminiKey || state.aiMode === "gemini") {
+      if (isGeminiActive()) {
         tryGeminiCuteTts(sample, "ko", sessionId, chosen, statusEl);
       } else {
         ttsLang = "ko";
         ttsQueue = [sample];
-        statusEl.className = "form-help";
-        statusEl.textContent = "기본 음성(API 키 미입력)으로 재생합니다.";
+        statusEl.className = "form-help status-ok";
+        statusEl.textContent = "✅ 재생 중: 무료 여성 음성 (서연 · Seoyeon)";
         playNextTtsChunk(sessionId);
       }
     });
 
     el("btn-clear-key").addEventListener("click", function () {
       el("setting-gemini-key").value = "";
+      el("setting-mode").value = "smart";
       state.geminiKey = "";
+      state.aiModePref = "smart";
       setAiStatus("local");
       saveSettings();
-      showToast("저장된 Gemini API 키를 지웠어요.");
+      showToast("저장된 Gemini API 키를 지우고 스마트 요약 모드로 전환했어요.");
     });
 
     function saveSettingsFromModal() {
@@ -1190,21 +1206,26 @@
       state.city = el("setting-city").value;
       state.intervalMin = parseInt(el("setting-interval").value, 10) || 15;
       state.customKeyword = kwEl.value.trim();
+      state.aiModePref = el("setting-mode").value || "smart";
       state.geminiKey = keyEl.value.trim();
       state.voice = el("setting-voice").value || "Leda";
       if (state.customKeyword) state.topic = "custom";
-      if (!state.geminiKey) setAiStatus("local");
+      if (!isGeminiActive()) setAiStatus("local");
       saveSettings();
       renderTopicTabs();
       closeModal("modal-settings");
-      if (state.geminiKey) {
+      if (state.aiModePref === "gemini" && !state.geminiKey) {
+        showToast("Gemini 모드를 쓰려면 API 키를 입력해 주세요. (현재 스마트 요약 모드)");
+      } else if (isGeminiActive()) {
         callAI("briefing", "안녕하세요. 연결 테스트입니다. 짧게 인사만 한 문장으로 해주세요.").then(function (res) {
           if (res.mode === "gemini") {
-            showToast("Gemini 연결 성공! 이제 밝은 AI 음성을 사용할 수 있어요.");
+            showToast("Gemini 모드로 연결되었습니다.");
           } else {
-            showToast("Gemini 연결 실패(" + (res.status || "오류") + "): " + (res.error || "키를 다시 확인해 주세요."));
+            showToast("Gemini 연결 실패(" + (res.status || "오류") + "): " + (res.error || "키를 확인해 주세요."));
           }
         });
+      } else {
+        showToast("스마트 요약 모드 적용 완료 (API 키는 그대로 보관됨)");
       }
       refreshAll(false);
     }

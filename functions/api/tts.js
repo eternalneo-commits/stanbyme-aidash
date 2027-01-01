@@ -98,6 +98,40 @@ function pcm16ToWav(pcmBytes, sampleRate) {
   return outBytes;
 }
 
+async function fetchPollyFreeMp3(text, tl) {
+  var speaker = tl.indexOf("en") === 0 ? "Joanna" : "Seoyeon";
+  var formBody =
+    "msg=" + encodeURIComponent(text) +
+    "&lang=" + encodeURIComponent(speaker) +
+    "&source=ttsmp3";
+
+  var apiRes = await fetch("https://ttsmp3.com/makemp3_new.php", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+      "Referer": "https://ttsmp3.com/"
+    },
+    body: formBody
+  });
+
+  if (!apiRes.ok) return null;
+  var json = await apiRes.json();
+  if (!json || json.Error !== 0 || !json.URL) return null;
+
+  var mp3Res = await fetch(json.URL, {
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+      "Referer": "https://ttsmp3.com/"
+    }
+  });
+  if (!mp3Res.ok) return null;
+
+  var bytes = new Uint8Array(await mp3Res.arrayBuffer());
+  if (bytes.length < 500) return null;
+  return { bytes: bytes, speaker: speaker };
+}
+
 export async function onRequestGet(context) {
   var url = new URL(context.request.url);
   var rawText = (url.searchParams.get("text") || "").trim();
@@ -114,11 +148,34 @@ export async function onRequestGet(context) {
     });
   }
 
-  var cleanText = rawText.replace(/\s+/g, " ").slice(0, 190);
+  var cleanText = rawText.replace(/\s+/g, " ").slice(0, 320);
+
+  // 1) Primary free voice: Amazon Polly Seoyeon (ko) / Joanna (en)
+  try {
+    var polly = await fetchPollyFreeMp3(cleanText, tl);
+    if (polly && polly.bytes) {
+      return new Response(polly.bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Cache-Control": "public, max-age=604800",
+          "Access-Control-Allow-Origin": "*",
+          "X-TTS-Engine": "polly-free",
+          "X-TTS-Voice": polly.speaker,
+          "X-TTS-Lang": tl
+        }
+      });
+    }
+  } catch (e) {
+    // Fall through to Google Translate backup
+  }
+
+  // 2) Backup: Google Translate MP3 (with silence padding for StanbyME)
+  var backupText = cleanText.slice(0, 190);
   var upstreamUrl =
     "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" +
     encodeURIComponent(tl) +
-    "&q=" + encodeURIComponent(cleanText);
+    "&q=" + encodeURIComponent(backupText);
 
   try {
     var upstreamRes = await fetch(upstreamUrl, {
@@ -147,6 +204,7 @@ export async function onRequestGet(context) {
         "Content-Type": "audio/mpeg",
         "Cache-Control": "public, max-age=604800",
         "Access-Control-Allow-Origin": "*",
+        "X-TTS-Engine": "google-fallback",
         "X-TTS-Lang": tl
       }
     });
