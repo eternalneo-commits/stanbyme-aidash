@@ -63,10 +63,10 @@
       if (saved.topic) state.topic = saved.topic;
       if (typeof saved.customKeyword === "string") state.customKeyword = saved.customKeyword;
       if (typeof saved.geminiKey === "string") state.geminiKey = saved.geminiKey;
-      if (saved.aiModePref === "smart" || saved.aiModePref === "gemini") {
+      if (saved.aiModePref === "gemini" || saved.aiModePref === "smart") {
         state.aiModePref = saved.aiModePref;
-      } else if (state.geminiKey) {
-        state.aiModePref = "gemini";
+      } else {
+        state.aiModePref = "smart";
       }
       if (typeof saved.voice === "string" && saved.voice) state.voice = saved.voice;
       if (typeof saved.memo === "string") state.memo = saved.memo;
@@ -157,10 +157,11 @@
   }
 
   function setAiStatus(mode) {
-    state.aiMode = mode;
+    var showGemini = (mode === "gemini" && isGeminiActive());
+    state.aiMode = showGemini ? "gemini" : "local";
     var pill = el("ai-status-pill");
     if (!pill) return;
-    if (mode === "gemini") {
+    if (showGemini) {
       pill.textContent = "Gemini 연결됨";
       pill.className = "status-pill status-gemini";
     } else {
@@ -170,6 +171,11 @@
   }
 
   function callAI(task, prompt) {
+    if (!isGeminiActive()) {
+      setAiStatus("local");
+      return Promise.resolve({ mode: "local", text: "" });
+    }
+
     var headers = { "Content-Type": "application/json" };
     if (state.geminiKey) {
       headers["X-Gemini-Key"] = state.geminiKey;
@@ -185,6 +191,10 @@
       })
     }).then(function (res) {
       return res.json().then(function (data) {
+        if (!isGeminiActive()) {
+          setAiStatus("local");
+          return { mode: "local", text: "" };
+        }
         if (res.ok && data && data.ok && data.mode === "gemini" && data.text) {
           setAiStatus("gemini");
           return { mode: "gemini", text: cleanMarkdown(data.text) };
@@ -1404,6 +1414,7 @@
   function init() {
     loadSettings();
     applyTheme();
+    setAiStatus(isGeminiActive() ? "gemini" : "local");
     el("memo-display").textContent = state.memo;
     renderCalendar();
     renderTopicTabs();
