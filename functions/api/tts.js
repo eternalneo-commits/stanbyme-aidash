@@ -282,7 +282,18 @@ var ALLOWED_VOICE_NAMES = {
           } catch (e) {
             lastDetail = "HTTP " + res.status;
           }
-          if ((res.status === 429 || res.status === 503) && !retried429) {
+          if (res.status === 429) {
+            return new Response(JSON.stringify({
+              ok: false,
+              fallback: true,
+              status: 429,
+              detail: lastDetail
+            }), {
+              status: 200,
+              headers: corsHeaders
+            });
+          }
+          if (res.status === 503 && !retried429) {
             retried429 = true;
             await new Promise(function (resolve) { setTimeout(resolve, 900); });
             a -= 1;

@@ -813,7 +813,7 @@
         return res.json().then(function (info) {
           var msg = "잠시 후 다시 눌러주세요";
           if (info && info.status === 429) {
-            msg = "요청 한도 초과(429) · 1분 뒤 다시 눌러주세요";
+            msg = "Gemini 음성 할당량 초과(429) · 일일 무료 한도 소진(오후 5시 초기화)";
           } else if (info && info.status) {
             msg = "Gemini 음성 오류 (" + info.status + ")";
           }
